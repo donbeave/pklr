@@ -2447,6 +2447,18 @@ pub(super) fn compose_amended_object(
                 ..(**prop).clone()
             });
         }
+        // A plain value keeps the type the amended member was declared with,
+        // so a module that amends this one still checks its own override
+        // against it.
+        if prop.value.is_some()
+            && prop.type_ann.is_none()
+            && let Some(ty) = &inherited.type_ann
+        {
+            return Arc::new(Property {
+                type_ann: Some(ty.clone()),
+                ..(**prop).clone()
+            });
+        }
         return prop.clone();
     };
     if !builds_amendable_object(base) {

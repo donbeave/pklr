@@ -1229,7 +1229,7 @@ impl Evaluator {
                     type_scope,
                     depth,
                     &mut inherited_type_failures,
-                );
+                )?;
             }
 
             // Values are evaluated before these late inherited checks. Carry a
@@ -1559,32 +1559,9 @@ impl Evaluator {
             {
                 if synthesized_inherited_types.contains(prop.name.as_ref()) {
                     let ty = prop.type_ann.as_ref().expect("checked above");
-                    let scope = inherited_type_scope;
-                    if !type_has_constraint(ty, scope) {
-                        continue;
-                    }
-                    let failure = if type_is_runtime_checkable(ty, scope) {
-                        match self.eval_type_check(value, ty, scope, depth + 1) {
-                            Ok(true) => None,
-                            Ok(false) => {
-                                Some(self.type_mismatch_message(ty, value, Some(&prop.name), scope))
-                            }
-                            // An explicit Pkl `throw` is observable after the
-                            // member is materialized. Keep other evaluator
-                            // limitations deferred, as before.
-                            Err(Error::Eval(message))
-                                if type_constraint_has_explicit_throw(ty, scope)
-                                    && !is_deferred_constraint_evaluator_error(&message) =>
-                            {
-                                Some(message)
-                            }
-                            Err(Error::Eval(_)) => None,
-                            Err(error) => return Err(error),
-                        }
-                    } else {
-                        None
-                    };
-                    if let Some(message) = failure {
+                    if let Some(message) =
+                        self.constraint_failure(value, ty, &prop.name, inherited_type_scope, depth)?
+                    {
                         inherited_type_failures.insert(prop.name.clone(), message);
                     }
                 } else {
@@ -1593,6 +1570,40 @@ impl Evaluator {
             }
         }
         Ok(inherited_type_failures)
+    }
+
+    /// The failure of `value` against the constraints of `ty`, or `None` when
+    /// it passes, `ty` holds no constraint, or the check cannot run.
+    fn constraint_failure(
+        &mut self,
+        value: &Value,
+        ty: &crate::parser::TypeExpr,
+        name: &Name,
+        scope: &Scope,
+        depth: usize,
+    ) -> Result<Option<String>> {
+        if !type_has_constraint(ty, scope) || !type_is_runtime_checkable(ty, scope) {
+            return Ok(None);
+        }
+        match self.eval_type_check(value, ty, scope, depth + 1) {
+            Ok(true) => Ok(None),
+            Ok(false) => Ok(Some(self.type_mismatch_message(
+                ty,
+                value,
+                Some(name),
+                scope,
+            ))),
+            // An explicit Pkl `throw` is observable after the member is
+            // materialized. Keep other evaluator limitations deferred.
+            Err(Error::Eval(message))
+                if type_constraint_has_explicit_throw(ty, scope)
+                    && !is_deferred_constraint_evaluator_error(&message) =>
+            {
+                Ok(Some(message))
+            }
+            Err(Error::Eval(_)) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Reject a property an amending module assigns but its base never declared.
@@ -1638,15 +1649,16 @@ impl Evaluator {
         type_scope: &Scope,
         depth: usize,
         failures: &mut IndexMap<Name, String>,
-    ) {
+    ) -> Result<()> {
         // The inherited type is resolved here, where a child alias of the same
-        // name could shadow the base's; leave such a child unchecked.
-        if body
+        // name could shadow the base's: leave a type that names one unchecked.
+        let child_aliases: HashSet<&str> = body
             .iter()
-            .any(|entry| matches!(entry, Entry::TypeAlias(..)))
-        {
-            return;
-        }
+            .filter_map(|entry| match entry {
+                Entry::TypeAlias(name, ..) => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
         for entry in body.iter() {
             let Entry::Property(prop) = entry else {
                 continue;
@@ -1666,12 +1678,29 @@ impl Evaluator {
             }) else {
                 continue;
             };
-            if type_has_constraint(ty, type_scope) || !type_is_runtime_checkable(ty, type_scope) {
+            if !child_aliases.is_empty()
+                && type_reference_names(ty)
+                    .iter()
+                    .any(|name| child_aliases.contains(&**name))
+            {
                 continue;
             }
             let Some(value) = scope.get(&prop.name) else {
                 continue;
             };
+            // A constraint is judged where the base declared it, as for a
+            // body that amends the base's value.
+            if type_has_constraint(ty, type_scope) {
+                if let Some(message) =
+                    self.constraint_failure(value, ty, &prop.name, type_scope, depth)?
+                {
+                    failures.insert(prop.name.clone(), message);
+                }
+                continue;
+            }
+            if !type_is_runtime_checkable(ty, type_scope) {
+                continue;
+            }
             if matches!(
                 self.eval_type_check(value, ty, type_scope, depth + 1),
                 Ok(false)
@@ -1680,6 +1709,7 @@ impl Evaluator {
                 failures.insert(prop.name.clone(), message);
             }
         }
+        Ok(())
     }
 
     /// Add to `inherited_type_failures` every effective property whose

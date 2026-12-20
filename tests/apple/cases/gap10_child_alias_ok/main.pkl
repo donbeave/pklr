@@ -1,0 +1,3 @@
+amends "base.pkl"
+local typealias Other = String
+v = 5

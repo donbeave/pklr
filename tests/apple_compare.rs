@@ -45,4 +45,18 @@ macro_rules! cases {
     };
 }
 
-cases!(gap01_local_property, gap01_local_function, gap01_no_default);
+cases!(
+    gap01_local_function,
+    gap01_local_property,
+    gap01_no_default,
+    gap10_amend_object,
+    gap10_child_alias_ok,
+    gap10_child_declares_alias,
+    gap10_class_override,
+    gap10_constraint_override,
+    gap10_extends_module,
+    gap10_override_alias,
+    gap10_override_within,
+    gap10_string_constraint,
+    gap10_two_levels,
+);

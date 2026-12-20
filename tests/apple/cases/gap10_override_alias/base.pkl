@@ -1,0 +1,2 @@
+typealias Small = Int(this <= 10)
+v: Small = 0
