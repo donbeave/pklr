@@ -1,0 +1,3 @@
+import "base2.pkl"
+local function matches(r: Regex): Boolean = true
+x = new base2.C { p = "zzz" }

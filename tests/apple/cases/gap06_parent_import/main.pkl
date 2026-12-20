@@ -1,0 +1,4 @@
+import "base.pkl"
+class Child extends base.Parent {}
+class Holder { other: base.Other? }
+result = new Child {}.name

@@ -1,0 +1,5 @@
+module base
+typealias R = String(matches(Regex("a+")))
+class C {
+  r: R = "a"
+}

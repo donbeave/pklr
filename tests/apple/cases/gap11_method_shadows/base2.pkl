@@ -1,0 +1,5 @@
+module base2
+typealias P = String(matches(Regex("/.*")))
+class C {
+  p: P = "/a"
+}

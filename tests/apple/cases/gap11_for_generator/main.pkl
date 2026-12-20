@@ -1,0 +1,6 @@
+import "base.pkl"
+local d = new Dynamic {
+  for (k in List("matches")) { [k] = (y) -> true }
+  c = new base.C { r = "zzz" }
+}
+x = d.c
