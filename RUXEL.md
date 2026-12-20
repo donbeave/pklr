@@ -19,3 +19,10 @@ branch goes away when an upstream release has them.
   Reported upstream: https://github.com/jdx/pklr/issues/570
   Until it is fixed, do not use `local` for anything that reads an amendable
   property: use `hidden` for a property and a plain `function` for a function.
+
+- A type constraint is not checked when a child module overrides an inherited
+  property: `v: Int(this <= 10) = 0`, then `v = 20`, evaluates.
+
+A fix is on the branch `ruxel/gap1-local-late-binding` and is not carried
+here: it changes 11 files (+320/-91) and a public type, and fixing this fault
+alone does not make the affected configurations evaluate.
