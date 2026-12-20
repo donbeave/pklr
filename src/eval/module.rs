@@ -581,7 +581,7 @@ impl Evaluator {
         let Some(base) = self.module_scopes.get(&base_path) else {
             return;
         };
-        let mut shadowed: Vec<(Name, Value)> = Vec::new();
+        let mut shadowed: Vec<(Name, LocalBinding)> = Vec::new();
         for entry in module.body.iter() {
             let (name, child_local, is_class) = match entry {
                 Entry::Property(prop) => (
@@ -596,6 +596,10 @@ impl Evaluator {
                 ),
                 _ => continue,
             };
+            // The base's own locals are bound below.
+            if base.locals.iter().any(|(local, _)| *local == name) {
+                continue;
+            }
             let Some(value) = base.values.get(name.as_ref()) else {
                 continue;
             };
@@ -607,18 +611,22 @@ impl Evaluator {
             if base_member && !child_local {
                 continue;
             }
-            shadowed.push((name, value.clone()));
+            shadowed.push((name, LocalBinding::Value(value.clone())));
         }
         // The base's own `local` members are out of this module's scope, so
         // only these bindings reach them.
         for name in &base.local_names {
-            if shadowed.iter().any(|(bound, _)| **bound == **name) {
+            if shadowed.iter().any(|(bound, _)| **bound == **name)
+                || base.locals.iter().any(|(local, _)| **local == **name)
+            {
                 continue;
             }
             if let Some(value) = base.values.get(&**name) {
-                shadowed.push((name_of(name), value.clone()));
+                shadowed.push((name_of(name), LocalBinding::Value(value.clone())));
             }
         }
+        // Last, so late ones read the bindings above.
+        shadowed.extend(base.locals.iter().cloned());
         if shadowed.is_empty() {
             return;
         }
@@ -1417,7 +1425,18 @@ impl Evaluator {
             }))
         };
         let mut effective_late_properties = IndexMap::new();
-        let template_locals = module_local_bindings(body, &scope);
+        let amendable: HashSet<Name> = late_inherited_properties
+            .iter()
+            .map(|prop| &**prop)
+            .chain(body.iter().filter_map(|entry| match entry {
+                Entry::Property(prop) => Some(&**prop),
+                _ => None,
+            }))
+            .filter(|prop| !has_modifier(&prop.modifiers, Modifier::Local))
+            .map(|prop| prop.name.clone())
+            .collect();
+        let locals = module_local_bindings(body, &scope, &amendable);
+        let template_locals = (!locals.is_empty()).then(|| LocalBindings(Arc::new(locals.clone())));
         for (prop, inherited) in late_inherited_properties
             .iter()
             .map(|prop| (prop, true))
@@ -1452,7 +1471,10 @@ impl Evaluator {
                         && !effective_late_properties.contains_key(&prop.name)
                         && property_reads_module_super(&prop) =>
                 {
-                    let bindings = LocalBindings(Arc::new(vec![(nm("super"), base.clone())]));
+                    let bindings = LocalBindings(Arc::new(vec![(
+                        nm("super"),
+                        LocalBinding::Value(base.clone()),
+                    )]));
                     Arc::new(Property {
                         value: Some(Expr::TemplateLocals(bindings, Box::new(value.clone()))),
                         ..(*prop).clone()
@@ -1483,6 +1505,7 @@ impl Evaluator {
                 alias_definers,
                 exported_types,
                 local_names,
+                locals,
                 module_identities: scope.flatten_module_identities(),
                 late_properties: effective_late_properties.into_values().collect(),
                 annotations: module_annotations.clone(),
@@ -2092,6 +2115,45 @@ impl Evaluator {
             }
         }
         fresh
+    }
+
+    /// The child of `scope` that reads a base module's saved `local` members.
+    pub(super) fn template_scope(
+        &mut self,
+        locals: &LocalBindings,
+        scope: &Scope,
+        depth: usize,
+    ) -> Result<Scope> {
+        let mut template_scope = scope.child();
+        for (name, binding) in locals.0.iter() {
+            let local = match binding {
+                LocalBinding::Value(value) => {
+                    template_scope.set(name, value.clone());
+                    continue;
+                }
+                LocalBinding::Late(local) => local,
+                LocalBinding::Restore => {
+                    if let Some(value) = scope.get(name) {
+                        template_scope.set(name, value.clone());
+                    }
+                    continue;
+                }
+            };
+            let Some(expr) = &local.value else { continue };
+            let result = self
+                .eval_expr(expr, &template_scope, depth + 1)
+                .and_then(|value| match &local.type_ann {
+                    Some(ty) => self.check_local_value(value, ty, &template_scope, depth),
+                    None => Ok(value),
+                });
+            // A failure surfaces only where the member is read.
+            match result {
+                Ok(value) => template_scope.set(name, value),
+                Err(Error::Eval(message)) => template_scope.poison(name.clone(), message),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(template_scope)
     }
 
     /// Evaluate locals, classes, type aliases and properties in dependency

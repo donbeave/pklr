@@ -9,12 +9,14 @@ use rustc_hash::FxHashMap as HashMap;
 use super::render::{self, Converters, Invoke, Kind, RendererKind, Settings};
 use super::types::resolve_dotted;
 use super::{
-    Evaluator, MODULE_OUTPUT_TEXT_CONTEXT, Scope, SourceScope, entries_mention,
-    property_reference_names, seed_builtins, type_reference_names,
+    Evaluator, MODULE_OUTPUT_TEXT_CONTEXT, Name, Scope, SourceScope, entries_mention,
+    property_reference_names, read_bindings, seed_builtins, type_reference_names,
 };
 use crate::error::{Error, Result};
 use crate::lexer;
-use crate::parser::{Entry, Expr, Modifier, Module, Property, TypeExpr};
+use crate::parser::{
+    Entry, Expr, LocalBinding, LocalBindings, Modifier, Module, Property, TypeExpr,
+};
 use crate::value::{ListKind, ListValue, ObjectMap, ObjectSource, Value};
 
 /// The `pkl:base` classes pklr provides, as Pkl source, one entry per class
@@ -601,7 +603,7 @@ impl Evaluator {
             let base_scope;
             let scope = match base {
                 Some(base) => {
-                    base_scope = self.base_module_scope(scope, base, prop);
+                    base_scope = self.base_module_scope(scope, base, prop, depth)?;
                     &base_scope
                 }
                 None => scope,
@@ -771,7 +773,13 @@ impl Evaluator {
     /// values. Keep that scope detached: renderer lambdas that construct a
     /// value capture a whole scope for type resolution, and retaining every
     /// final module binding for each converted value is unbounded in practice.
-    fn base_module_scope(&mut self, scope: &Scope, base: &BaseModule, output: &Property) -> Scope {
+    fn base_module_scope(
+        &mut self,
+        scope: &Scope,
+        base: &BaseModule,
+        output: &Property,
+        depth: usize,
+    ) -> Result<Scope> {
         let mut base_scope = Scope {
             type_namespace: scope.type_namespace.clone(),
             ..Scope::default()
@@ -855,7 +863,27 @@ impl Evaluator {
                 base_scope.set_module_identity(name, identity.clone());
             }
         }
-        base_scope
+        // A base local that reads an amendable member follows the amended
+        // module, not the value saved above.
+        let locals = self
+            .module_scopes
+            .get(&key)
+            .map(|snapshot| read_bindings(&snapshot.locals, property_reference_names(output)))
+            .unwrap_or_default();
+        let late: Vec<Name> = locals
+            .iter()
+            .filter(|(_, binding)| matches!(binding, LocalBinding::Late(_)))
+            .map(|(name, _)| name.clone())
+            .collect();
+        if !late.is_empty() {
+            let bound = self.template_scope(&LocalBindings(Arc::new(locals)), scope, depth)?;
+            for name in late {
+                if let Some(value) = bound.get(&name) {
+                    base_scope.set(name, value.clone());
+                }
+            }
+        }
+        Ok(base_scope)
     }
 
     /// A member of the module's evaluated `output`.

@@ -254,7 +254,7 @@ impl Evaluator {
                         });
                         // A parent's `local` member is not overridden: the
                         // parent's own expressions keep reading it.
-                        let shadowed: Vec<(Name, Value)> = psrc
+                        let shadowed: Vec<(Name, LocalBinding)> = psrc
                             .entries
                             .iter()
                             .filter_map(|entry| match entry {
@@ -262,7 +262,8 @@ impl Evaluator {
                                     if has_modifier(&p.modifiers, Modifier::Local)
                                         && child_names.contains(&p.name) =>
                                 {
-                                    Some((p.name.clone(), psrc.scope().get(&p.name)?.clone()))
+                                    let value = psrc.scope().get(&p.name)?.clone();
+                                    Some((p.name.clone(), LocalBinding::Value(value)))
                                 }
                                 _ => None,
                             })

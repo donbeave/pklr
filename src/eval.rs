@@ -11,8 +11,8 @@ use crate::capabilities::EvalCapabilities;
 use crate::error::{Error, Result};
 use crate::lexer;
 use crate::parser::{
-    self, BinOp, Body, Entry, Expr, LocalBindings, Modifier, Module, Property, StringInterpPart,
-    UnOp,
+    self, BinOp, Body, Entry, Expr, LocalBinding, LocalBindings, Modifier, Module, Property,
+    StringInterpPart, UnOp,
 };
 use crate::value::{
     CapturedScope, ListKind, ListValue, NameSet, ObjectKind, ObjectMap, ObjectSource,
@@ -336,6 +336,9 @@ struct ModuleScopeSnapshot {
     /// The `local` properties, methods, classes and type aliases the module
     /// declares itself. A module that amends or extends it cannot see them.
     local_names: HashSet<Arc<str>>,
+    /// The `local` properties and methods among `local_names`, as bound for
+    /// this module's expressions evaluated by a module amending it.
+    locals: Vec<(Arc<str>, LocalBinding)>,
     late_properties: Vec<Arc<Property>>,
     /// The property annotations the module declares or inherits.
     annotations: Option<Arc<crate::value::ModuleAnnotations>>,

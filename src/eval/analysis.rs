@@ -2594,9 +2594,19 @@ fn collect_expr_refs_in(
             body_shadows.values.extend(params.iter().map(nm));
             collect_expr_refs_in(value, refs, &body_shadows, aliases, definitions);
         }
+        Expr::TemplateLocals(locals, value) => {
+            // A local evaluated anew reads through to the module's members.
+            for (_, binding) in locals.0.iter() {
+                if let LocalBinding::Late(local) = binding
+                    && let Some(local_value) = &local.value
+                {
+                    collect_expr_refs_in(local_value, refs, shadows, aliases, definitions);
+                }
+            }
+            collect_expr_refs_in(value, refs, shadows, aliases, definitions)
+        }
         Expr::Unop(_, value)
         | Expr::Throw(value)
-        | Expr::TemplateLocals(_, value)
         | Expr::Trace(value, _)
         | Expr::Constraint(value, _)
         | Expr::Read(value, _)

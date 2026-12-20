@@ -293,3 +293,138 @@ fn a_builtin_name_does_not_hide_a_farther_local_alias() {
     .expect("evaluation failed");
     assert_eq!(value, serde_json::json!({"x": 2}));
 }
+
+const LATE: &str = "name: String = \"default\"\n\
+    local copy: String = name\n\
+    local again = copy + \"!\"\n\
+    local function greet(prefix) = prefix + again\n\
+    local forward = later\n\
+    local later = name\n\
+    local self = module\n\
+    local fixedName = \"fixed\"\n\
+    result = new Dynamic { value = copy }\n\
+    chained = again\n\
+    called = greet(\"hi \")\n\
+    ahead = forward\n\
+    viaModule = self.name\n\
+    untouched = fixedName\n\
+    listed = new Listing { for (x in List(1)) { again } }\n";
+
+fn late(name: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": name,
+        "result": { "value": name },
+        "chained": format!("{name}!"),
+        "called": format!("hi {name}!"),
+        "ahead": name,
+        "viaModule": name,
+        "untouched": "fixed",
+        "listed": [format!("{name}!")],
+    })
+}
+
+#[test]
+fn inherited_locals_read_the_amending_modules_values() {
+    let value = evals("late-amend", LATE, "amends \"Base.pkl\"\nname = \"set\"\n");
+    assert_eq!(value, late("set"));
+    let open = format!("open module Base\n{LATE}");
+    let value = evals(
+        "late-extend",
+        &open,
+        "extends \"Base.pkl\"\nname = \"set\"\n",
+    );
+    assert_eq!(value, late("set"));
+}
+
+#[test]
+fn inherited_locals_read_values_amended_two_modules_down() {
+    for (dir, middle) in [
+        ("late-twice", "amends \"Base.pkl\"\n"),
+        ("late-twice-set", "amends \"Base.pkl\"\nname = \"middle\"\n"),
+    ] {
+        let value = eval(
+            dir,
+            &[
+                ("Base.pkl", LATE),
+                ("Middle.pkl", middle),
+                ("child.pkl", "amends \"Middle.pkl\"\nname = \"set\"\n"),
+            ],
+        )
+        .expect("evaluation failed");
+        assert_eq!(value, late("set"), "{dir}");
+    }
+    let value = eval(
+        "late-middle-local",
+        &[
+            (
+                "Base.pkl",
+                "name: String = \"default\"\nother: String = \"\"\n",
+            ),
+            (
+                "Middle.pkl",
+                "amends \"Base.pkl\"\nlocal copy = name\nother = copy\n",
+            ),
+            ("child.pkl", "amends \"Middle.pkl\"\nname = \"set\"\n"),
+        ],
+    )
+    .expect("evaluation failed");
+    assert_eq!(value, serde_json::json!({ "name": "set", "other": "set" }));
+}
+
+#[test]
+fn inherited_local_reads_a_property_the_base_leaves_unset() {
+    let value = evals(
+        "late-unset",
+        "name: String\nlocal copy = name\nlocal function f() = name\nresult = copy + f()\n",
+        "amends \"Base.pkl\"\nname = \"set\"\n",
+    );
+    assert_eq!(
+        value,
+        serde_json::json!({ "name": "set", "result": "setset" })
+    );
+}
+
+#[test]
+fn inherited_local_is_evaluated_when_only_its_reader_is_requested() {
+    let value = eval(
+        "late-requested",
+        &[
+            (
+                "Base.pkl",
+                "name = \"default\"\nlocal copy = name\nresult = copy\n",
+            ),
+            ("Amended.pkl", "amends \"Base.pkl\"\nname = \"set\"\n"),
+            (
+                "child.pkl",
+                "import \"Amended.pkl\" as amended\nresult = amended.result\n",
+            ),
+        ],
+    )
+    .expect("evaluation failed");
+    assert_eq!(value, serde_json::json!({ "result": "set" }));
+}
+
+#[test]
+fn inherited_output_reads_a_local_over_the_amended_value() {
+    let value = evals(
+        "late-output",
+        "name = \"default\"\nlocal copy = name\n\
+         output { value = new Dynamic { x = copy } }\n",
+        "amends \"Base.pkl\"\nname = \"set\"\n",
+    );
+    assert_eq!(value, serde_json::json!({ "x": "set" }));
+}
+
+#[test]
+fn a_parameter_does_not_hide_a_local_another_local_reads() {
+    let value = evals(
+        "late-parameter",
+        "name = \"default\"\nlocal a = name\nlocal b = a\n\
+         local function f(a) = a + b\nresult = f(\"p\")\n",
+        "amends \"Base.pkl\"\nname = \"set\"\n",
+    );
+    assert_eq!(
+        value,
+        serde_json::json!({ "name": "set", "result": "pset" })
+    );
+}

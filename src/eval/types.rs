@@ -2930,7 +2930,12 @@ fn typed_member(
     let name = bind(&name);
     let params = params.iter().map(|param| bind(param)).collect();
     Expr::TemplateLocals(
-        crate::parser::LocalBindings(Arc::new(bindings)),
+        crate::parser::LocalBindings(Arc::new(
+            bindings
+                .into_iter()
+                .map(|(name, value)| (name, LocalBinding::Value(value)))
+                .collect(),
+        )),
         Box::new(Expr::New(Some(name), body, params)),
     )
 }
