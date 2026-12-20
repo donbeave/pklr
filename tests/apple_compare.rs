@@ -45,4 +45,4 @@ macro_rules! cases {
     };
 }
 
-cases!();
+cases!(gap01_local_property, gap01_local_function, gap01_no_default);

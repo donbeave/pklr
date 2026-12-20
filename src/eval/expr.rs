@@ -971,10 +971,7 @@ impl Evaluator {
                 }
             }
             Expr::TemplateLocals(locals, inner) => {
-                let mut template_scope = scope.child();
-                for (name, value) in locals.0.iter() {
-                    template_scope.set(name, value.clone());
-                }
+                let template_scope = self.template_scope(locals, scope, depth)?;
                 self.eval_expr(inner, &template_scope, depth)
             }
             Expr::Throw(msg_expr) => {
@@ -1090,13 +1087,9 @@ impl Evaluator {
                 }
                 other => other?,
             };
-            let overlay_scope = locals.map(|locals| {
-                let mut overlay_scope = scope.child();
-                for (name, value) in locals.0.iter() {
-                    overlay_scope.set(name, value.clone());
-                }
-                overlay_scope
-            });
+            let overlay_scope = locals
+                .map(|locals| self.template_scope(locals, scope, depth))
+                .transpose()?;
             let scope = overlay_scope.as_ref().unwrap_or(scope);
             if let Value::Lambda(params, ..) = &base {
                 return Ok(amended_function(params.len(), base, overlay_entries, scope));

@@ -369,19 +369,21 @@ impl Evaluator {
         let mut replaced_entries: HashSet<String> = HashSet::default();
         // The base's `local` members that an overlay member of the same name
         // must not capture.
-        let shadowed: Vec<(Name, Value)> = base_entries
+        let shadowed: Vec<(Name, LocalBinding)> = base_entries
             .iter()
             .filter_map(|entry| match entry {
                 Entry::Property(prop) => match overlay_by_name.get(prop.name.as_ref()) {
                     Some(Entry::Property(_)) if has_modifier(&prop.modifiers, Modifier::Local) => {
-                        Some((prop.name.clone(), base_scope.get(&prop.name)?.clone()))
+                        let value = base_scope.get(&prop.name)?.clone();
+                        Some((prop.name.clone(), LocalBinding::Value(value)))
                     }
                     // The base keeps reading its own member where a `local`
                     // overlay member takes the name over.
                     Some(Entry::Property(overlay_prop))
                         if has_modifier(&overlay_prop.modifiers, Modifier::Local) =>
                     {
-                        Some((prop.name.clone(), base_scope.get(&prop.name)?.clone()))
+                        let value = base_scope.get(&prop.name)?.clone();
+                        Some((prop.name.clone(), LocalBinding::Value(value)))
                     }
                     _ => None,
                 },
@@ -1268,13 +1270,9 @@ impl Evaluator {
             _ => None,
         };
         apply_mapping_type_annotation(&mut base, Some(resolved.as_ref().unwrap_or(ty)), scope);
-        let overlay_scope = locals.map(|locals| {
-            let mut overlay_scope = scope.child();
-            for (name, value) in locals.0.iter() {
-                overlay_scope.set(name, value.clone());
-            }
-            overlay_scope
-        });
+        let overlay_scope = locals
+            .map(|locals| self.template_scope(locals, scope, depth))
+            .transpose()?;
         let scope = overlay_scope.as_ref().unwrap_or(scope);
         self.eval_value_amendment(base, overlay_entries, scope, depth)
     }
@@ -1917,7 +1915,10 @@ impl Evaluator {
             }
             let mut saved = (*assigned_default).clone();
             saved.value = Some(Expr::TemplateLocals(
-                LocalBindings(Arc::new(vec![(Arc::from(RECORDED_DEFAULT), recorded)])),
+                LocalBindings(Arc::new(vec![(
+                    Arc::from(RECORDED_DEFAULT),
+                    LocalBinding::Value(recorded),
+                )])),
                 Box::new(Expr::Ident(RECORDED_DEFAULT.to_string())),
             ));
             saved.body = None;
@@ -2068,19 +2069,139 @@ pub(super) fn overlay_body(expr: &Expr) -> Option<(&Body, Option<&LocalBindings>
 
 /// The `local` members of a module, as the bindings its own expressions need
 /// to keep reading when an amending module declares a local of the same name.
-pub(super) fn module_local_bindings(body: &[Entry], scope: &Scope) -> Option<LocalBindings> {
-    let locals: Vec<(Name, Value)> = body
+///
+/// A member that reads one of `amendable`, itself or through another local,
+/// follows the amending module's value, so it is bound as its expression.
+/// Those come last, each after the ones it reads.
+pub(super) fn module_local_bindings(
+    body: &[Entry],
+    scope: &Scope,
+    amendable: &HashSet<Name>,
+) -> Vec<(Name, LocalBinding)> {
+    let locals: Vec<(&Arc<Property>, HashSet<Name>)> = body
         .iter()
         .filter_map(|entry| match entry {
             Entry::Property(prop)
                 if has_modifier(&prop.modifiers, Modifier::Local) && prop.value.is_some() =>
             {
-                Some((prop.name.clone(), scope.get(&prop.name)?.clone()))
+                Some((prop, property_reference_names(prop)))
             }
             _ => None,
         })
         .collect();
-    (!locals.is_empty()).then(|| LocalBindings(Arc::new(locals)))
+    let mut late: HashSet<Name> = HashSet::default();
+    loop {
+        let before = late.len();
+        for (prop, reads) in &locals {
+            if reads.iter().any(|read| {
+                late.contains(read)
+                    || amendable.contains(read)
+                    || matches!(&**read, "this" | "module")
+                    || &**read == DYNAMIC_SIBLING_REF
+            }) {
+                late.insert(prop.name.clone());
+            }
+        }
+        if late.len() == before {
+            break;
+        }
+    }
+    let mut bindings: Vec<(Name, LocalBinding)> = locals
+        .iter()
+        .filter(|(prop, _)| !late.contains(&prop.name))
+        .filter_map(|(prop, _)| {
+            let value = scope.get(&prop.name)?.clone();
+            Some((prop.name.clone(), LocalBinding::Value(value)))
+        })
+        .collect();
+    let mut pending: Vec<_> = locals
+        .iter()
+        .filter(|(prop, _)| late.contains(&prop.name))
+        .collect();
+    while !pending.is_empty() {
+        // Locals that read each other have no such order: take the first.
+        let next = pending
+            .iter()
+            .position(|(prop, reads)| {
+                !pending
+                    .iter()
+                    .any(|(other, _)| other.name != prop.name && reads.contains(&other.name))
+            })
+            .unwrap_or(0);
+        let (prop, _) = pending.remove(next);
+        bindings.push((prop.name.clone(), LocalBinding::Late(Arc::clone(prop))));
+    }
+    bindings
+}
+
+/// Every value among `bindings`, and the late ones an expression reading
+/// `reads` needs: each of those is evaluated wherever it is bound.
+fn bindings_for(
+    bindings: &[(Name, LocalBinding)],
+    reads: HashSet<Name>,
+) -> Vec<(Name, LocalBinding)> {
+    let late = read_bindings(bindings, reads)
+        .into_iter()
+        .filter(|(_, binding)| matches!(binding, LocalBinding::Late(_)));
+    let of_kind = |restore: bool| {
+        bindings
+            .iter()
+            .filter(move |(_, binding)| match binding {
+                LocalBinding::Value(_) => !restore,
+                LocalBinding::Restore => restore,
+                LocalBinding::Late(_) => false,
+            })
+            .cloned()
+    };
+    of_kind(false).chain(late).chain(of_kind(true)).collect()
+}
+
+/// `bindings` for an expression in which the `hidden` names are taken. A late
+/// binding still reads the local behind such a name.
+fn hide_bindings(
+    bindings: &[(Name, LocalBinding)],
+    hidden: impl Fn(&str) -> bool,
+) -> Vec<(Name, LocalBinding)> {
+    let needed: HashSet<Name> = bindings
+        .iter()
+        .filter_map(|(_, binding)| match binding {
+            LocalBinding::Late(local) => Some(property_reference_names(local)),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let mut kept: Vec<(Name, LocalBinding)> = bindings
+        .iter()
+        .filter(|(name, _)| !hidden(name) || needed.contains(name))
+        .cloned()
+        .collect();
+    let restored: Vec<(Name, LocalBinding)> = kept
+        .iter()
+        .filter(|(name, _)| hidden(name))
+        .map(|(name, _)| (name.clone(), LocalBinding::Restore))
+        .collect();
+    kept.extend(restored);
+    kept
+}
+
+/// The bindings an expression reading `reads` needs: those it names, and
+/// those the late ones among them read.
+pub(super) fn read_bindings(
+    bindings: &[(Name, LocalBinding)],
+    mut reads: HashSet<Name>,
+) -> Vec<(Name, LocalBinding)> {
+    let mut seen: Vec<(Name, LocalBinding)> = Vec::new();
+    for (name, binding) in bindings.iter().rev() {
+        if !reads.contains(name) {
+            continue;
+        }
+        if let LocalBinding::Late(local) = binding {
+            reads.extend(property_reference_names(local));
+        }
+        seen.push((name.clone(), binding.clone()));
+    }
+    seen.reverse();
+    seen
 }
 
 /// Wrap `expr` so it sees `locals` when `prop` reads one of them.
@@ -2096,7 +2217,8 @@ pub(super) fn with_template_locals(
                 locals.0.iter().any(|(name, _)| refs.contains(name))
             } =>
         {
-            Expr::TemplateLocals(locals.clone(), Box::new(expr))
+            let kept = bindings_for(&locals.0, property_reference_names(prop));
+            Expr::TemplateLocals(LocalBindings(Arc::new(kept)), Box::new(expr))
         }
         _ => expr,
     }
@@ -2547,20 +2669,22 @@ fn class_unresolved(ty: &crate::parser::TypeExpr, declaring: &Scope) -> bool {
 
 /// `entry` as the base wrote it, reading `shadowed` members as the base held
 /// them even where an amendment declares a `local` of the same name.
-pub(super) fn shadow_local_reads(entry: &Entry, shadowed: &[(Name, Value)]) -> Entry {
+pub(super) fn shadow_local_reads(entry: &Entry, shadowed: &[(Name, LocalBinding)]) -> Entry {
     shadow_entry_reads(entry, shadowed, false)
 }
 
 /// [`shadow_local_reads`] of an entry, whose key, spread, condition or
 /// collection reads the locals too when the body holding it is `nested` in the
 /// base's: those of the base's own body read the scope around it.
-fn shadow_entry_reads(entry: &Entry, shadowed: &[(Name, Value)], nested: bool) -> Entry {
+fn shadow_entry_reads(entry: &Entry, shadowed: &[(Name, LocalBinding)], nested: bool) -> Entry {
     if shadowed.is_empty() {
         return entry.clone();
     }
     let wrap = |expr: &Expr| {
+        let mut reads = HashSet::default();
+        collect_expr_refs(expr, &mut reads, &HashSet::default());
         Expr::TemplateLocals(
-            LocalBindings(Arc::new(shadowed.to_vec())),
+            LocalBindings(Arc::new(bindings_for(shadowed, reads))),
             Box::new(expr.clone()),
         )
     };
@@ -2582,13 +2706,9 @@ fn shadow_entry_reads(entry: &Entry, shadowed: &[(Name, Value)], nested: bool) -
             let mut generator = generator.clone();
             generator.collection = header(&generator.collection);
             // The loop's own variables hide a saved local of the same name.
-            let inner: Vec<(Name, Value)> = shadowed
-                .iter()
-                .filter(|(name, _)| {
-                    **name != *generator.val_var && generator.key_var.as_deref() != Some(&**name)
-                })
-                .cloned()
-                .collect();
+            let inner = hide_bindings(shadowed, |name| {
+                name == &*generator.val_var || generator.key_var.as_deref() == Some(name)
+            });
             generator.body = shadow_body(&generator.body, &inner, nested);
             return Entry::ForGenerator(generator);
         }
@@ -2605,11 +2725,8 @@ fn shadow_entry_reads(entry: &Entry, shadowed: &[(Name, Value)], nested: bool) -
         _ => return entry.clone(),
     };
     let reads = property_reference_names(prop);
-    let seen: Vec<(Name, Value)> = shadowed
-        .iter()
-        .filter(|(name, _)| reads.contains(name) && *name != prop.name)
-        .cloned()
-        .collect();
+    let mut seen = read_bindings(shadowed, reads);
+    seen.retain(|(name, _)| *name != prop.name);
     let type_ann = prop
         .type_ann
         .as_ref()
@@ -2631,12 +2748,9 @@ fn shadow_entry_reads(entry: &Entry, shadowed: &[(Name, Value)], nested: bool) -
             // one; the saved locals wrap its body.
             Expr::Lambda(params, body) => {
                 // A parameter hides a saved local of the same name.
-                let kept: Vec<(Name, Value)> = bindings
-                    .0
-                    .iter()
-                    .filter(|(name, _)| !params.iter().any(|param| **param == **name))
-                    .cloned()
-                    .collect();
+                let kept = hide_bindings(&bindings.0, |name| {
+                    params.iter().any(|param| **param == *name)
+                });
                 let body = if kept.is_empty() {
                     (*body).clone()
                 } else {
@@ -2663,16 +2777,12 @@ fn shadow_entry_reads(entry: &Entry, shadowed: &[(Name, Value)], nested: bool) -
 /// base held it, or `None` when no constraint reads one. A constraint inherited
 /// from the base is checked where the amendment is, which cannot see the
 /// base's `local` members.
-fn shadow_type_reads(ty: &TypeExpr, shadowed: &[(Name, Value)]) -> Option<TypeExpr> {
+fn shadow_type_reads(ty: &TypeExpr, shadowed: &[(Name, LocalBinding)]) -> Option<TypeExpr> {
     match ty {
         TypeExpr::Constrained(base, constraint, form) => {
             let mut refs = HashSet::default();
             collect_expr_refs(constraint, &mut refs, &HashSet::default());
-            let seen: Vec<(Name, Value)> = shadowed
-                .iter()
-                .filter(|(name, _)| refs.contains(name))
-                .cloned()
-                .collect();
+            let seen = read_bindings(shadowed, refs);
             if seen.is_empty() {
                 return None;
             }
@@ -2713,7 +2823,10 @@ fn shadow_constraint_reads(constraint: &Expr, bindings: &LocalBindings) -> Expr 
     }
 }
 
-fn shadow_type_list(types: &[TypeExpr], shadowed: &[(Name, Value)]) -> Option<Vec<TypeExpr>> {
+fn shadow_type_list(
+    types: &[TypeExpr],
+    shadowed: &[(Name, LocalBinding)],
+) -> Option<Vec<TypeExpr>> {
     let shadowed_types: Vec<Option<TypeExpr>> = types
         .iter()
         .map(|ty| shadow_type_reads(ty, shadowed))
@@ -2730,7 +2843,7 @@ fn shadow_type_list(types: &[TypeExpr], shadowed: &[(Name, Value)]) -> Option<Ve
     )
 }
 
-fn shadow_body(body: &Body, shadowed: &[(Name, Value)], nested: bool) -> Body {
+fn shadow_body(body: &Body, shadowed: &[(Name, LocalBinding)], nested: bool) -> Body {
     let inner = without_declared(shadowed, body);
     body.iter()
         .map(|entry| shadow_entry_reads(entry, &inner, nested))
@@ -2740,17 +2853,16 @@ fn shadow_body(body: &Body, shadowed: &[(Name, Value)], nested: bool) -> Body {
 
 /// The saved locals a body does not declare itself: a local the body declares
 /// hides a saved one of the same name for the body's own reads.
-fn without_declared(shadowed: &[(Name, Value)], body: &[Entry]) -> Vec<(Name, Value)> {
-    shadowed
-        .iter()
-        .filter(|(name, _)| {
-            !body.iter().any(|entry| {
-                matches!(entry, Entry::Property(prop)
-                    if prop.name == *name && has_modifier(&prop.modifiers, Modifier::Local))
-            })
+fn without_declared(
+    shadowed: &[(Name, LocalBinding)],
+    body: &[Entry],
+) -> Vec<(Name, LocalBinding)> {
+    hide_bindings(shadowed, |name| {
+        body.iter().any(|entry| {
+            matches!(entry, Entry::Property(prop)
+                if &*prop.name == name && has_modifier(&prop.modifiers, Modifier::Local))
         })
-        .cloned()
-        .collect()
+    })
 }
 
 /// The identity of an entry `[key] = value` whose key is a string or integer

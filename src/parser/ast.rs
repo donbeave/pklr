@@ -471,10 +471,22 @@ pub enum Expr {
     TemplateLocals(LocalBindings, Box<Expr>),
 }
 
-/// The values of a module's `local` members, captured when the module's
-/// scope was complete.
+/// The bindings of a module's `local` members, in the order they are bound.
 #[derive(Debug, Clone)]
-pub struct LocalBindings(pub std::sync::Arc<Vec<(std::sync::Arc<str>, crate::value::Value)>>);
+pub struct LocalBindings(pub std::sync::Arc<Vec<(std::sync::Arc<str>, LocalBinding)>>);
+
+/// What a saved `local` member is bound to.
+#[derive(Debug, Clone)]
+pub enum LocalBinding {
+    /// The value it had when its module's scope was complete.
+    Value(crate::value::Value),
+    /// A member that reads one an amending module may override: it is
+    /// evaluated where it is bound, after the bindings listed before it.
+    Late(std::sync::Arc<Property>),
+    /// The name is hidden from the expression, by a parameter for one, though
+    /// a late binding reads it: bind it to what it was before these bindings.
+    Restore,
+}
 
 impl PartialEq for LocalBindings {
     fn eq(&self, other: &Self) -> bool {
