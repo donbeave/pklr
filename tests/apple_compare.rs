@@ -1,0 +1,48 @@
+//! pklr against Apple's pkl on reduced cases.
+//!
+//! Each directory under `tests/apple/cases` holds a `main.pkl` and the output
+//! the pinned `pkl` CLI gave for it, written by `scripts/apple-expected.sh`,
+//! never by hand: `expected.json` when pkl evaluates the module, and
+//! `expected.error` (pkl's first error line) when it refuses it. pklr must give
+//! the same JSON, or refuse the module. Its message is not compared: the
+//! wording is pklr's own.
+
+#![cfg(feature = "native-io")]
+
+use std::path::PathBuf;
+
+fn run(case: &str) {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/apple/cases")
+        .join(case);
+    let result = pklr::eval_to_json(&dir.join("main.pkl"));
+    if let Ok(json) = std::fs::read_to_string(dir.join("expected.json")) {
+        let expected: serde_json::Value = serde_json::from_str(&json).unwrap();
+        match result {
+            Ok(actual) => assert_eq!(actual, expected, "pkl and pklr differ on {case}"),
+            Err(error) => panic!("pkl evaluates {case}, pklr fails: {error}"),
+        }
+    } else {
+        let expected = std::fs::read_to_string(dir.join("expected.error"))
+            .unwrap_or_else(|_| panic!("{case} has neither expected.json nor expected.error"));
+        if let Ok(actual) = result {
+            panic!(
+                "pkl refuses {case} ({}), pklr evaluates it to {actual}",
+                expected.trim()
+            );
+        }
+    }
+}
+
+macro_rules! cases {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                run(stringify!($name));
+            }
+        )*
+    };
+}
+
+cases!();
