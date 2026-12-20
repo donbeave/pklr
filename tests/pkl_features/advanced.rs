@@ -1566,7 +1566,10 @@ typealias Pair = String | Int
 
     // As in Pkl, a union alias without a default names no class.
     let error = eval_main("c = new lib.Pair {}").unwrap_err().to_string();
-    assert!(error.contains("Cannot instantiate type `lib.Pair`."), "{error}");
+    assert!(
+        error.contains("Cannot instantiate type `lib.Pair`."),
+        "{error}"
+    );
 
     // A `local` alias is no member of the module, so it names no type there.
     let error = eval_main("b = new lib.Hidden { linux = \"a\" }")

@@ -8,7 +8,10 @@ fn eval(source: &str) -> Result<pklr::Value, pklr::Error> {
 fn a_union_alias_without_a_default_cannot_be_instantiated() {
     let error = eval("class A\nclass B\ntypealias C = A|B\nvalue = new C {}\n")
         .expect_err("Pkl refuses it");
-    assert!(error.to_string().contains("Cannot instantiate type `C`."), "{error}");
+    assert!(
+        error.to_string().contains("Cannot instantiate type `C`."),
+        "{error}"
+    );
 }
 
 #[test]
