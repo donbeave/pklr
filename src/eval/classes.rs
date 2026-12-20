@@ -1092,6 +1092,21 @@ pub(super) fn check_instantiable(
             _ => break,
         }
     }
+    // As in Pkl, a union without a `*` default names no class to instantiate.
+    // An imported alias `m.A` is recorded as `m#A`.
+    let imported = resolved
+        .rsplit_once('.')
+        .map(|(module, name)| format!("{module}#{name}"));
+    if let Some(crate::parser::TypeExpr::Union(variants)) =
+        scope.get_type_alias(imported.as_deref().unwrap_or(resolved))
+        && !variants.iter().any(|variant| {
+            matches!(variant, crate::parser::TypeExpr::Named(name) if name.starts_with('*'))
+        })
+    {
+        return Err(Error::Eval(format!(
+            "Cannot instantiate type `{type_name}`."
+        )));
+    }
     match class {
         Some(Value::Object(_, Some(source))) if source.is_abstract => Err(Error::Eval(format!(
             "Cannot instantiate abstract class `{}`.",
