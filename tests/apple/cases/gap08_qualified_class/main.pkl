@@ -1,0 +1,3 @@
+import "lib.pkl"
+function f(c: lib.C): Int = c.a
+x = f(new { a = 5 })

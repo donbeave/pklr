@@ -1,0 +1,2 @@
+function f(p: Listing<String>): Int = p.length
+x = f(new Dynamic { "a"; "b" })

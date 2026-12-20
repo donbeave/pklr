@@ -1,0 +1,5 @@
+import "lib.pkl"
+class C {
+  b: Int = 2
+}
+x = lib.f(new { a = 5 })

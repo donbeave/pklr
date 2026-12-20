@@ -1,0 +1,2 @@
+local g = (p: Listing<String>) -> p.length
+x = g.apply(new { "a"; "b" })

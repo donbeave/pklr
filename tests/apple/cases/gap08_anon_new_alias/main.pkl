@@ -1,0 +1,3 @@
+typealias Names = Listing<String>
+function f(p: Names): Int = p.length
+x = f(new { "a"; "b" })

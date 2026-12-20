@@ -1,0 +1,3 @@
+function f(p: Listing<String>): Int = p.length
+x = f(if (true) new { "a" } else new { "b"; "c" })
+y = f(if (false) new { "a" } else new { "b"; "c" })

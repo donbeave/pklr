@@ -1,0 +1,6 @@
+class C {
+  a: Int = 1
+  b: String = "b"
+}
+function f(c: C): String = "\(c.a)\(c.b)"
+x = f(new { a = 5 })

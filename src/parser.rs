@@ -19,8 +19,8 @@ pub use ast::{
 };
 pub(crate) use ast::{BodylessMethod, Declaration, MethodSignature, SourcePos};
 pub(crate) use ast::{
-    calls_itself, has_untyped_result_new, infer_method_return_new, mixin_typed_new,
-    rewrite_untyped_result_new,
+    calls_itself, checked_param_types, has_untyped_result_new, infer_method_return_new,
+    mixin_typed_new, rewrite_untyped_result_new,
 };
 use ast::{
     check_signature, erase_type_parameters, infers_new, mark_self_call, type_expr_constrained_name,

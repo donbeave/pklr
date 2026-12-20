@@ -1,0 +1,2 @@
+p: Listing<String> = new { "a"; "b" }
+x = p.length

@@ -1,0 +1,4 @@
+class C {
+  function f(p: Listing<String>): Int = p.length
+}
+x = new C {}.f(new { "a"; "b" })

@@ -1,0 +1,3 @@
+function f(p: Listing<String>): Int = p.length
+function g(p: Mapping<String, Int>): Int = p.length
+x = f(new { "a"; "b" }) + g(new { ["k"] = 1 })

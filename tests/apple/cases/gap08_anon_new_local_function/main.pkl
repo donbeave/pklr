@@ -1,0 +1,2 @@
+local function f(p: Listing<String>): Int = p.length
+x = f(new { "a"; "b" })

@@ -106,10 +106,8 @@ impl Evaluator {
         // Handle method calls: obj.method(args)
         if let Expr::Field(obj_expr, method) = func_expr {
             let obj = self.eval_expr(obj_expr, scope, depth + 1)?;
-            let mut evaled_args = Vec::new();
-            for a in args {
-                evaled_args.push(self.eval_expr(a, scope, depth + 1)?);
-            }
+            let evaled_args =
+                self.eval_call_args(|| member_signature(&obj, method), args, scope, depth)?;
             if let Value::Lambda(..) = obj {
                 match (method.as_str(), evaled_args.as_slice()) {
                     ("apply", _) => {
@@ -182,10 +180,8 @@ impl Evaluator {
             {
                 return Err(class_method_error(method));
             }
-            let mut evaled_args = Vec::new();
-            for a in args {
-                evaled_args.push(self.eval_expr(a, scope, depth + 1)?);
-            }
+            let evaled_args =
+                self.eval_call_args(|| member_signature(&obj, method), args, scope, depth)?;
             if let Value::Lambda(..) = obj {
                 match (method.as_str(), evaled_args.as_slice()) {
                     ("apply", _) => {
@@ -344,10 +340,12 @@ impl Evaluator {
                 rebind_module_this(&mut call_scope, this, &captured);
             }
             // Bind arguments to parameters
-            let mut evaled_args = Vec::new();
-            for a in args {
-                evaled_args.push(self.eval_expr(a, scope, depth + 1)?);
-            }
+            let evaled_args = self.eval_call_args(
+                || Some((&params[..], &*body, &*captured)),
+                args,
+                scope,
+                depth,
+            )?;
             if params.len() != evaled_args.len() {
                 return Err(Error::Eval(format!(
                     "Expected {} function arguments but got {}.",
@@ -1446,6 +1444,125 @@ impl Evaluator {
             map.insert(storage_key, value.into_entry_value());
         }
         Ok(Value::Object(Arc::new(map), None))
+    }
+}
+
+/// The signature of the function `obj` holds as member `method`: what a call
+/// of it needs to know of its parameters.
+fn member_signature<'a>(obj: &'a Value, method: &str) -> Option<Signature<'a>> {
+    match obj {
+        Value::Object(map, _) => match map.get(method) {
+            Some(Value::Lambda(params, body, captured)) => {
+                Some((&params[..], &**body, &**captured))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// A function's parameter names, body and captured scope.
+type Signature<'a> = (&'a [String], &'a Expr, &'a ScopeMap);
+
+/// `expr` as an argument for a parameter of type `ty`, `None` when it is not
+/// an untyped `new { ... }`, or chooses between some, for which the type is
+/// the only thing to say what to build.
+fn expecting(expr: &Expr, ty: &parser::TypeExpr) -> Option<Expr> {
+    match expr {
+        Expr::New(None, entries, params) if params.is_empty() => {
+            Some(Expr::InferredNew(ty.clone(), Arc::clone(entries)))
+        }
+        Expr::If(cond, then_expr, else_expr) => {
+            let (typed_then, typed_else) = (expecting(then_expr, ty), expecting(else_expr, ty));
+            if typed_then.is_none() && typed_else.is_none() {
+                return None;
+            }
+            Some(Expr::If(
+                cond.clone(),
+                Box::new(typed_then.unwrap_or_else(|| (**then_expr).clone())),
+                Box::new(typed_else.unwrap_or_else(|| (**else_expr).clone())),
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// Whether the class names of `ty` are the same classes in the caller's scope
+/// as in the callee's captured one. The argument is built where it is written,
+/// so a name the two read differently, or a qualified one, would build
+/// something other than the type the parameter declares.
+fn names_resolve_alike(ty: &parser::TypeExpr, scope: &Scope, captured: &ScopeMap) -> bool {
+    use parser::TypeExpr;
+    fn same(name: &str, scope: &Scope, captured: &ScopeMap) -> bool {
+        let name = name.trim_start_matches('*');
+        // `unknown` and `nothing` name no class to build.
+        if name.contains(['.', '<', '?']) || matches!(name, "unknown" | "nothing") {
+            return false;
+        }
+        identity(scope.get(name)) == identity(captured.get(name))
+    }
+    /// The module a class binding is from, `None` for any other binding.
+    fn identity(value: Option<&Value>) -> Option<&str> {
+        match value {
+            Some(Value::Object(_, Some(source))) => source.type_identity.as_deref(),
+            _ => None,
+        }
+    }
+    match ty {
+        TypeExpr::Named(name) => same(name, scope, captured),
+        // A constraint stores the type it constrains as a name. A quoted
+        // name is read as it is written, which this does not follow.
+        TypeExpr::Constrained(name, _, parser::BaseForm::Text) => {
+            parser::parse_type_name(name.trim_start_matches('*'))
+                .is_ok_and(|base| names_resolve_alike(&base, scope, captured))
+        }
+        TypeExpr::Constrained(..) => false,
+        TypeExpr::Generic(name, args) => {
+            same(name, scope, captured)
+                && args
+                    .iter()
+                    .all(|arg| names_resolve_alike(arg, scope, captured))
+        }
+        TypeExpr::Nullable(inner) => names_resolve_alike(inner, scope, captured),
+        TypeExpr::Union(types) => types
+            .iter()
+            .all(|ty| names_resolve_alike(ty, scope, captured)),
+    }
+}
+
+impl Evaluator {
+    /// Evaluate the arguments of a call of `callee`. An untyped `new { ... }`
+    /// argument takes the declared type of the parameter it is passed to, as
+    /// it does for a typed property: evaluated alone it is a `Dynamic`, which
+    /// the parameter's check then refuses for a `Listing`.
+    #[inline(never)]
+    fn eval_call_args<'a>(
+        &mut self,
+        callee: impl FnOnce() -> Option<Signature<'a>>,
+        args: &[Expr],
+        scope: &Scope,
+        depth: usize,
+    ) -> Result<Vec<Value>> {
+        let mut evaled = Vec::with_capacity(args.len());
+        let declared = args
+            .iter()
+            .any(parser::has_untyped_result_new)
+            .then(callee)
+            .flatten()
+            .map(|(params, body, captured)| (params, parser::checked_param_types(body), captured));
+        for (index, arg) in args.iter().enumerate() {
+            let typed = declared.as_ref().and_then(|(params, types, captured)| {
+                let name = params.get(index)?;
+                let (_, ty) = types.iter().find(|(param, _)| *param == name.as_str())?;
+                if names_resolve_alike(ty, scope, captured) {
+                    expecting(arg, ty)
+                } else {
+                    None
+                }
+            });
+            evaled.push(self.eval_expr(typed.as_ref().unwrap_or(arg), scope, depth + 1)?);
+        }
+        Ok(evaled)
     }
 }
 

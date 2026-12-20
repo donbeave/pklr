@@ -1,0 +1,4 @@
+class C {
+  a: Int = 1
+}
+function f(c: C): Int = c.a

@@ -1,0 +1,2 @@
+function f(p: Listing<String>?): Int = p?.length ?? 0
+x = f(new { "a"; "b" })

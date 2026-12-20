@@ -1,0 +1,2 @@
+function f(p: Object): Int = 1
+x = f(new { a = 1 })

@@ -1,0 +1,2 @@
+function f(n: Int, p: Listing<String>, m: Int): Int = n + p.length + m
+x = f(1, new { "a"; "b" }, 3)
