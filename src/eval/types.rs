@@ -54,7 +54,7 @@ pub(super) fn needs_method_result_types(expr: &Expr) -> bool {
         Expr::If(_, then_expr, else_expr) => {
             needs_method_result_types(then_expr) || needs_method_result_types(else_expr)
         }
-        Expr::Let(_, _, body) | Expr::Trace(body, _) | Expr::Constraint(body, _) => {
+        Expr::Let(_, _, body) | Expr::Trace(body, _) | Expr::Constraint(body, ..) => {
             needs_method_result_types(body)
         }
         _ => false,
@@ -73,7 +73,7 @@ pub(super) fn capture_method_result_types(expr: &mut Expr, scope: &Scope) {
             capture_method_result_types(then_expr, scope);
             capture_method_result_types(else_expr, scope);
         }
-        Expr::Let(_, _, body) | Expr::Trace(body, _) | Expr::Constraint(body, _) => {
+        Expr::Let(_, _, body) | Expr::Trace(body, _) | Expr::Constraint(body, ..) => {
             capture_method_result_types(body, scope)
         }
         _ => {}
@@ -131,7 +131,7 @@ impl AliasResolver<'_> {
             | Expr::Throw(value)
             | Expr::TemplateLocals(_, value)
             | Expr::Trace(value, _)
-            | Expr::Constraint(value, _)
+            | Expr::Constraint(value, ..)
             | Expr::Read(value, _)
             | Expr::ReadOrNull(value, _)
             | Expr::ReadGlob(value, _) => self.expr(value, shadowed),

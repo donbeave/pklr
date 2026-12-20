@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use pklr::capabilities::{EvalCapabilities, NativeCapabilities};
 use pklr::eval::Evaluator;
 use pklr::lexer::{TokenKind, lex};
-use pklr::parser::{BinOp, Entry, Expr, TypeExpr, collect_imports, parse};
+use pklr::parser::{BinOp, ConstraintHome, Entry, Expr, TypeExpr, collect_imports, parse};
 
 fn lex_kinds(src: &str) -> Vec<TokenKind> {
     lex(src).unwrap().into_iter().map(|t| t.kind).collect()
@@ -754,6 +754,67 @@ value: Mapping<String, String>?(length > 0, !isEmpty)
         Some(TypeExpr::Constrained(_, ref constraint, _))
             if matches!(constraint.as_ref(), Expr::Binop(BinOp::And, _, _))
     ));
+}
+
+/// The first constraint of a constrained type: its expression and the home
+/// the parser gave it.
+fn constraint_of(ty: &TypeExpr) -> (&Expr, &ConstraintHome) {
+    let TypeExpr::Constrained(_, constraint, _) = ty else {
+        panic!("expected a constrained type");
+    };
+    let Expr::Constraint(inner, _, home) = constraint.as_ref() else {
+        panic!("expected a constraint");
+    };
+    (inner, home)
+}
+
+#[test]
+fn a_constraint_records_where_its_names_resolve() {
+    let source = "typealias A = String(ok(this))\n\
+        typealias B<T> = List<T>(every((s) -> s is String(length > 1)))\n\
+        p: String(!isEmpty) = \"a\"\n";
+    let module = pklr::parser::parse_named(&lex(source).unwrap(), source, "base.pkl").unwrap();
+    let alias = |name: &str| {
+        module.body.iter().find_map(|entry| match entry {
+            Entry::TypeAlias(alias, ty, _) if alias == name => Some(ty),
+            _ => None,
+        })
+    };
+    // The top level of an alias's constraint resolves in the declaring module.
+    let (_, home) = constraint_of(alias("A").unwrap());
+    assert!(matches!(
+        home,
+        ConstraintHome::Alias { module, parameters }
+            if &**module == "base.pkl" && parameters.is_empty()
+    ));
+    // A generic alias's constraint also names the parameters of the check.
+    let (inner, home) = constraint_of(alias("B").unwrap());
+    assert!(matches!(
+        home,
+        ConstraintHome::Alias { module, parameters }
+            if &**module == "base.pkl" && parameters.as_ref() == ["T".to_string()]
+    ));
+    // A constraint inside another one resolves where its check runs.
+    let Expr::Call(_, args) = inner else {
+        panic!("expected a call");
+    };
+    let Expr::Lambda(_, body) = &args[0] else {
+        panic!("expected a lambda");
+    };
+    let Expr::Is(_, nested) = body.as_ref() else {
+        panic!("expected a type test");
+    };
+    assert_eq!(constraint_of(nested).1, &ConstraintHome::Lexical);
+    // So does one that is no alias's.
+    let property = module
+        .body
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Property(prop) if &*prop.name == "p" => prop.type_ann.as_ref(),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(constraint_of(property).1, &ConstraintHome::Lexical);
 }
 
 #[test]

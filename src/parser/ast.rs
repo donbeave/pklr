@@ -235,7 +235,7 @@ pub(super) fn type_expr_constrained_name(ty: &TypeExpr) -> String {
                 sources(left, out);
                 sources(right, out);
             }
-            Expr::Constraint(_, text) => out.push(text.to_string()),
+            Expr::Constraint(_, text, _) => out.push(text.to_string()),
             _ => {}
         }
     }
@@ -397,7 +397,7 @@ pub(crate) fn has_untyped_result_new(expr: &Expr) -> bool {
         }
         Expr::Let(_, _, body)
         | Expr::Trace(body, _)
-        | Expr::Constraint(body, _)
+        | Expr::Constraint(body, ..)
         | Expr::TemplateLocals(_, body) => has_untyped_result_new(body),
         _ => false,
     }
@@ -436,10 +436,28 @@ pub(crate) fn rewrite_untyped_result_new(expr: &mut Expr, rewrite: &mut impl FnM
         }
         Expr::Let(_, _, body)
         | Expr::Trace(body, _)
-        | Expr::Constraint(body, _)
+        | Expr::Constraint(body, ..)
         | Expr::TemplateLocals(_, body) => rewrite_untyped_result_new(body, rewrite),
         _ => {}
     }
+}
+
+/// Where the names of a type constraint resolve.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum ConstraintHome {
+    /// The constraint is written in a type alias's definition, outside any
+    /// expression: its names resolve in the scope of the module that
+    /// declares the alias, where `this` is the checked value. The type
+    /// parameters of a generic alias are the ones the check is made with.
+    Alias {
+        /// The name of the declaring module, as the parser was given it.
+        module: std::sync::Arc<str>,
+        parameters: std::sync::Arc<[String]>,
+    },
+    /// The constraint is written anywhere else, including inside another
+    /// constraint's expression: its names resolve where the check runs.
+    Lexical,
 }
 
 /// An expression.
@@ -491,9 +509,9 @@ pub enum Expr {
     Throw(Box<Expr>),
     /// `trace(expr)`, with where it appears for the trace message.
     Trace(Box<Expr>, std::sync::Arc<TraceSite>),
-    /// A type constraint with its source text, for error messages. Evaluates as
-    /// the inner expression.
-    Constraint(Box<Expr>, String),
+    /// A type constraint with its source text, for error messages, and the
+    /// scope its names resolve in. Evaluates as the inner expression.
+    Constraint(Box<Expr>, String, ConstraintHome),
     /// `read("uri")`. Fields: the URI, and the path of the module the
     /// expression was written in, which relative URIs resolve against.
     Read(Box<Expr>, String),

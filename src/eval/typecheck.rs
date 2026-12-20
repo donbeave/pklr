@@ -1629,7 +1629,7 @@ pub(super) fn type_constraint_has_explicit_throw(
             }
             Expr::Unop(_, value)
             | Expr::Trace(value, _)
-            | Expr::Constraint(value, _)
+            | Expr::Constraint(value, ..)
             | Expr::Read(value, _)
             | Expr::ReadOrNull(value, _)
             | Expr::ReadGlob(value, _) => expr_has_throw(value, scope, captured, seen),
@@ -1865,7 +1865,7 @@ fn split_constraints(expr: &Expr) -> Vec<(&Expr, Option<&str>)> {
     let mut pending = vec![expr];
     while let Some(node) = pending.pop() {
         match node {
-            Expr::Constraint(inner, text) => parts.push((&**inner, Some(text.as_str()))),
+            Expr::Constraint(inner, text, _) => parts.push((&**inner, Some(text.as_str()))),
             Expr::Binop(BinOp::And, left, right) => {
                 pending.push(right);
                 pending.push(left);

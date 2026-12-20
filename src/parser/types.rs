@@ -181,6 +181,25 @@ impl<'a> Parser<'a> {
         self.parse_type_end_of(ty, quoted_name)
     }
 
+    /// Where the names of a constraint written at the cursor resolve: in the
+    /// declaring module when it is the top level of a type alias's definition,
+    /// and where the check runs anywhere else, a constraint nested in
+    /// another one included.
+    fn constraint_home(&self) -> ConstraintHome {
+        match &self.in_alias_definition {
+            Some(alias) if self.constraint_depth == 0 => ConstraintHome::Alias {
+                module: self.name.into(),
+                parameters: self
+                    .type_alias_parameters
+                    .get(alias)
+                    .cloned()
+                    .unwrap_or_default()
+                    .into(),
+            },
+            _ => ConstraintHome::Lexical,
+        }
+    }
+
     /// Parse `?` and `(constraints)` suffixes of a type, which is
     /// `quoted_name` when it is one name in backticks.
     fn parse_type_end_of(&mut self, mut ty: TypeExpr, quoted_name: bool) -> Result<TypeExpr> {
@@ -191,11 +210,16 @@ impl<'a> Parser<'a> {
             } else if matches!(self.peek(), TokenKind::LParen) && self.on_same_line() {
                 self.advance();
                 let mut constraint: Option<Expr> = None;
+                let home = self.constraint_home();
                 loop {
                     let start = self.peek_tok().offset;
-                    let body = self.parse_expr()?;
+                    self.constraint_depth += 1;
+                    let body = self.parse_expr();
+                    self.constraint_depth -= 1;
+                    let body = body?;
                     let text = self.source_since(start);
-                    let next = Expr::Constraint(Box::new(body), unparenthesized(&text));
+                    let next =
+                        Expr::Constraint(Box::new(body), unparenthesized(&text), home.clone());
                     constraint = Some(match constraint {
                         Some(prev) => Expr::Binop(BinOp::And, Box::new(prev), Box::new(next)),
                         None => next,

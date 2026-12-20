@@ -13,9 +13,9 @@ mod validate;
 
 pub use ast::BaseForm;
 pub use ast::{
-    Annotation, BinOp, Body, Entry, Expr, ForGenerator, GenericAlias, Import, LocalBinding,
-    LocalBindings, Modifier, Module, Property, StringInterpPart, TraceSite, TypeExpr, UnOp,
-    WhenGenerator,
+    Annotation, BinOp, Body, ConstraintHome, Entry, Expr, ForGenerator, GenericAlias, Import,
+    LocalBinding, LocalBindings, Modifier, Module, Property, StringInterpPart, TraceSite, TypeExpr,
+    UnOp, WhenGenerator,
 };
 pub(crate) use ast::{BodylessMethod, Declaration, MethodSignature, SourcePos};
 pub(crate) use ast::{
@@ -200,6 +200,8 @@ struct Parser<'a> {
     type_uses: std::collections::HashSet<String>,
     /// Whether the type being parsed is a type alias's definition.
     in_alias_definition: Option<String>,
+    /// How many constraint expressions enclose what is being parsed.
+    constraint_depth: u32,
     /// The type names each alias's definition uses, constraint predicates
     /// (`is`, `as`) included.
     alias_definition_uses: std::collections::HashMap<String, std::collections::HashSet<String>>,

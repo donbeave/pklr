@@ -844,7 +844,7 @@ impl<'m> Walker<'m> {
             | Expr::Throw(value)
             | Expr::TemplateLocals(_, value)
             | Expr::Trace(value, _)
-            | Expr::Constraint(value, _)
+            | Expr::Constraint(value, ..)
             | Expr::Read(value, _)
             | Expr::ReadOrNull(value, _)
             | Expr::ReadGlob(value, _) => self.expr(value),
@@ -1170,7 +1170,7 @@ fn collect_calls<'m>(expr: &'m Expr, called: &mut HashSet<(&'m str, u8)>) {
         | Expr::Throw(value)
         | Expr::TemplateLocals(_, value)
         | Expr::Trace(value, _)
-        | Expr::Constraint(value, _)
+        | Expr::Constraint(value, ..)
         | Expr::Read(value, _)
         | Expr::ReadOrNull(value, _)
         | Expr::ReadGlob(value, _) => collect_calls(value, called),

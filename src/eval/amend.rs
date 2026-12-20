@@ -2822,9 +2822,10 @@ fn shadow_type_reads(ty: &TypeExpr, shadowed: &[(Name, LocalBinding)]) -> Option
 /// `Expr::Constraint` nodes the type check splits to name a violated one.
 fn shadow_constraint_reads(constraint: &Expr, bindings: &LocalBindings) -> Expr {
     match constraint {
-        Expr::Constraint(inner, text) => Expr::Constraint(
+        Expr::Constraint(inner, text, home) => Expr::Constraint(
             Box::new(Expr::TemplateLocals(bindings.clone(), inner.clone())),
             text.clone(),
+            home.clone(),
         ),
         Expr::Binop(BinOp::And, left, right) => Expr::Binop(
             BinOp::And,

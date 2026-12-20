@@ -25,6 +25,7 @@ impl<'a> Parser<'a> {
             method_signatures: Vec::new(),
             type_uses: std::collections::HashSet::new(),
             in_alias_definition: None,
+            constraint_depth: 0,
             alias_definition_uses: std::collections::HashMap::new(),
             depth: 0,
         };

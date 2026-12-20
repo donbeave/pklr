@@ -3150,7 +3150,7 @@ fn receiver_reads_non_const(
         | Expr::Throw(value)
         | Expr::TemplateLocals(_, value)
         | Expr::Trace(value, _)
-        | Expr::Constraint(value, _)
+        | Expr::Constraint(value, ..)
         | Expr::Read(value, _)
         | Expr::ReadOrNull(value, _)
         | Expr::ReadGlob(value, _) => receiver_reads_non_const(value, non_const_members, supers),
