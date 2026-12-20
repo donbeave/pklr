@@ -1,0 +1,9 @@
+import "a.pkl"
+import "b.pkl"
+class CA extends a.A {}
+class CB extends b.B {}
+class Holder {
+  x: a.OtherA?
+  y: b.OtherB?
+}
+result = "\(new CA {}.a)\(new CB {}.b)"

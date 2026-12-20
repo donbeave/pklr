@@ -1,0 +1,5 @@
+import "base.pkl"
+class Child extends base.Parent {}
+class Holder { other: base.Other? }
+local c = new Child {}
+result = "\(c.name)-\(c.root)"

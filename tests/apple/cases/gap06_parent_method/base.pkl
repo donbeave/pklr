@@ -1,0 +1,5 @@
+open class Parent {
+  name: String = "parent"
+  function greet(who: String): String = "hello \(who) from \(name)"
+}
+class Other

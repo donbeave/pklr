@@ -149,7 +149,12 @@ pub(super) fn collect_entry_import_field_uses(
             Entry::Spread(expr) | Entry::Elem(expr) => {
                 collect_expr_import_field_uses(expr, uses, &entry_shadows);
             }
-            Entry::ClassDef(_, _, _, body) => {
+            Entry::ClassDef(_, _, parent, body) => {
+                // A class takes its members from its parent, so the parent is
+                // read from its module as a property's type is.
+                if let Some(parent) = parent {
+                    record_type_name_import_use(uses, &entry_shadows, parent);
+                }
                 collect_entry_import_field_uses(body, uses, &entry_shadows);
             }
             // A type alias's constraint runs when a value is checked against it.

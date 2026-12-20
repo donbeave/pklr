@@ -1,0 +1,3 @@
+open class Grand { root: String = "grand" }
+open class Parent extends Grand { name: String = "parent" }
+class Other

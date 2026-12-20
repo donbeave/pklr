@@ -1,0 +1,2 @@
+open class B { b: String = "b" }
+class OtherB

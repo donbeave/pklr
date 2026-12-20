@@ -1,0 +1,5 @@
+open class Parent {
+  name: String = "parent"
+  size: Int = 1
+}
+class Other
