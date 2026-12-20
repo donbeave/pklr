@@ -967,7 +967,7 @@ impl Evaluator {
     /// `pkl eval -f json` renders it: null properties and mapping entries are
     /// omitted unless the renderer sets `omitNullProperties = false`.
     #[cfg(feature = "native-io")]
-    pub(crate) fn eval_file_json_blocking(&mut self, path: &Path) -> Result<serde_json::Value> {
+    pub fn eval_file_json_blocking(&mut self, path: &Path) -> Result<serde_json::Value> {
         self.on_grown_stack(|this| {
             let module = this.eval_file(path)?;
             let json = this.module_json(module);
