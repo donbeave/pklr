@@ -678,11 +678,17 @@ impl<'a> Parser<'a> {
             return Ok(None);
         }
         self.advance(); // =
+        let body_start = self.pos;
         let mut body = self.parse_expr()?;
         if let Some(return_type) = &return_type {
             infer_method_return_new(&mut body, return_type);
         }
-        let body = check_signature(&params, return_type.as_ref(), body);
+        let mut body = check_signature(&params, return_type.as_ref(), body);
+        if header.modifiers().contains(&Modifier::Local)
+            && calls_by_name(&self.tokens[body_start..self.pos], &name)
+        {
+            body = mark_self_call(&name, body);
+        }
         let params: Vec<String> = params.into_iter().map(|(name, _)| name).collect();
         Ok(Some(Entry::Property(std::sync::Arc::new(Property {
             name: name.into(),
@@ -769,4 +775,30 @@ pub(super) enum BodyList {
     Plain(Vec<Entry>),
     /// Builds the amended value from the parent value.
     Amended(Box<dyn FnOnce(Expr) -> Expr>),
+}
+
+/// Whether `tokens` hold a call `name(...)` of a function by its name, as
+/// opposed to a member of that name of some other value. It may say yes for
+/// a call that a local of the same name shadows, which only binds the function
+/// to its own name where nothing else is.
+fn calls_by_name(tokens: &[Token], name: &str) -> bool {
+    tokens
+        .iter()
+        .enumerate()
+        .any(|(index, token)| match &token.kind {
+            TokenKind::Ident(ident) => {
+                ident == name
+                    && matches!(
+                        tokens.get(index + 1).map(|next| &next.kind),
+                        Some(TokenKind::LParen)
+                    )
+                    && !index.checked_sub(1).is_some_and(|before| {
+                        matches!(tokens[before].kind, TokenKind::Dot | TokenKind::QuestionDot)
+                    })
+            }
+            TokenKind::InterpolatedString(parts) => parts.iter().any(
+                |part| matches!(part, StringPart::Tokens(inner) if calls_by_name(inner, name)),
+            ),
+            _ => false,
+        })
 }

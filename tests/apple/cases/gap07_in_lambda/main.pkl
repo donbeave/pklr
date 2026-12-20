@@ -1,0 +1,2 @@
+local function f(n: Int): Int = if (n > 3) n else List(n).map((i) -> f(i + 1)).first
+x = f(0)

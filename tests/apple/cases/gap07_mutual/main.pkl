@@ -1,0 +1,4 @@
+local function isEven(n: Int): Boolean = if (n == 0) true else isOdd(n - 1)
+local function isOdd(n: Int): Boolean = if (n == 0) false else isEven(n - 1)
+x = isEven(10)
+y = isOdd(10)

@@ -330,6 +330,11 @@ impl Evaluator {
         // Lambda call
         if let Value::Lambda(params, body, captured) = func_val {
             let mut call_scope = Scope::for_call(&captured);
+            if let Expr::Ident(name) = func_expr
+                && parser::calls_itself(name, &body)
+            {
+                bind_self(&mut call_scope, name, &params, &body, &captured);
+            }
             // If we're inside a method call context (scope has `this` as an Object),
             // layer the instance's properties so local functions see overridden values
             if let Some(this @ Value::Object(this_map, _)) = scope.get("this") {
@@ -1442,6 +1447,23 @@ impl Evaluator {
         }
         Ok(Value::Object(Arc::new(map), None))
     }
+}
+
+/// A `local` function that calls itself by its name, called by it, finds
+/// itself under it: its capture, taken as it was evaluated, cannot hold the
+/// function that holds it.
+#[inline(never)]
+fn bind_self(
+    call_scope: &mut Scope,
+    name: &str,
+    params: &Arc<[String]>,
+    body: &Arc<Expr>,
+    captured: &Arc<ScopeMap>,
+) {
+    call_scope.set(
+        name,
+        Value::Lambda(Arc::clone(params), Arc::clone(body), Arc::clone(captured)),
+    );
 }
 
 /// A module's function runs on the module that calls it, which may extend the

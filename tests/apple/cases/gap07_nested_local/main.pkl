@@ -1,0 +1,3 @@
+local function walk(n: Int): Int =
+  let (inner = (m) -> if (m > 3) m else walk(m + 1)) inner.apply(n)
+x = walk(0)

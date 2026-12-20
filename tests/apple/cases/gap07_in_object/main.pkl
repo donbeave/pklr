@@ -1,0 +1,4 @@
+x = new Dynamic {
+  local function g(n: Int): Int = if (n > 3) n else g(n + 1)
+  v = g(0)
+}

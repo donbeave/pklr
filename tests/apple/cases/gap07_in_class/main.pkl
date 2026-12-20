@@ -1,0 +1,5 @@
+class C {
+  local function f(n: Int): Int = if (n > 3) n else f(n + 1)
+  a: Int = f(0)
+}
+x = new C {}.a

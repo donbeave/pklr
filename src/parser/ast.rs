@@ -302,6 +302,29 @@ pub(super) fn infers_new(ty: &TypeExpr) -> bool {
     }
 }
 
+/// The name a `local` function's body binds, around the whole body, when the
+/// body calls the function by its name. The function's capture, taken as it
+/// was evaluated, cannot hold the function that holds it, so a call finds the
+/// name here instead (see [`calls_itself`]). A `local` function is no member
+/// of the `this` through which a method finds itself.
+pub(crate) const SELF_CALL: &str = "#self";
+
+/// `body`, marked as the body of the function `name`, which calls itself.
+pub(crate) fn mark_self_call(name: &str, body: Expr) -> Expr {
+    Expr::Let(
+        SELF_CALL.to_string(),
+        Box::new(Expr::String(name.into())),
+        Box::new(body),
+    )
+}
+
+/// Whether `body` is marked as that of the function `name` (see
+/// [`mark_self_call`]), which a call of `name` must bind to itself.
+pub(crate) fn calls_itself(name: &str, body: &Expr) -> bool {
+    matches!(body, Expr::Let(marker, value, _)
+        if marker == SELF_CALL && matches!(&**value, Expr::String(own) if &**own == name))
+}
+
 /// Wrap a function body so that its typed parameters and its result type are
 /// checked. Untyped parameters and `Any` need no check.
 pub(crate) fn check_signature(

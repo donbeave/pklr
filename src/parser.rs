@@ -18,12 +18,13 @@ pub use ast::{
     WhenGenerator,
 };
 pub(crate) use ast::{BodylessMethod, Declaration, MethodSignature, SourcePos};
-use ast::{
-    check_signature, erase_type_parameters, infers_new, type_expr_constrained_name,
-    type_expr_runtime_name,
-};
 pub(crate) use ast::{
-    has_untyped_result_new, infer_method_return_new, mixin_typed_new, rewrite_untyped_result_new,
+    calls_itself, has_untyped_result_new, infer_method_return_new, mixin_typed_new,
+    rewrite_untyped_result_new,
+};
+use ast::{
+    check_signature, erase_type_parameters, infers_new, mark_self_call, type_expr_constrained_name,
+    type_expr_runtime_name,
 };
 use checks::*;
 use cursor::*;

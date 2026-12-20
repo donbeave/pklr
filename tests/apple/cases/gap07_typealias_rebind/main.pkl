@@ -1,0 +1,10 @@
+typealias Small = Int(isBetween(0, 100))
+
+local function count(n: Small, acc: Int): Int = if (n == 0) acc else count(n - 1, acc + 1)
+
+result {
+  a = count(5, 0)
+  local function down(n: Small): Small = if (n <= 1) n else down(n - 1)
+  b = down(7)
+  c = count(a, 10)
+}

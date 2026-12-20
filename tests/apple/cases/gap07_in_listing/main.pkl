@@ -1,0 +1,5 @@
+x = new Listing {
+  local function g(n: Int): Int = if (n > 3) n else g(n + 1)
+  g(0)
+  g(2)
+}

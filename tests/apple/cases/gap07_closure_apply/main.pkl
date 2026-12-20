@@ -1,0 +1,7 @@
+local function twice(f) = (x) -> f.apply(f.apply(x))
+local function count(n) = if (n > 3) n else count(n + 1)
+local a = twice((x) -> x + 1)
+local b = twice(a)
+local c = twice(b)
+x = c.apply(0)
+y = count(c.apply(-10))

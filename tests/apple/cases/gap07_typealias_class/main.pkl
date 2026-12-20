@@ -1,0 +1,9 @@
+typealias Small = Int(isBetween(0, 100))
+
+class Box {
+  local function sum(n: Small): Int = if (n == 0) 0 else n + sum(n - 1)
+  total: Int = sum(4)
+  other: Int = total + 1
+}
+
+box = new Box {}
