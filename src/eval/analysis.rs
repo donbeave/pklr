@@ -92,9 +92,38 @@ pub(super) fn annotation_instance(annotation: &crate::parser::Annotation) -> Exp
     )
 }
 
+/// The names bound around an expression, which hide an import of the same
+/// name. Each binder adds a level over its parent, so entering an object body
+/// or a lambda does not copy every name bound outside it.
+#[derive(Default)]
+pub(super) struct ImportShadows<'a> {
+    parent: Option<&'a ImportShadows<'a>>,
+    names: HashSet<Name>,
+}
+
+impl ImportShadows<'_> {
+    fn child(&self) -> ImportShadows<'_> {
+        ImportShadows {
+            parent: Some(self),
+            names: HashSet::default(),
+        }
+    }
+
+    fn contains(&self, name: &str) -> bool {
+        let mut level = Some(self);
+        while let Some(shadows) = level {
+            if shadows.names.contains(name) {
+                return true;
+            }
+            level = shadows.parent;
+        }
+        false
+    }
+}
+
 pub(super) fn import_field_uses(entries: &[Entry]) -> HashMap<String, ImportUse> {
     let mut uses = HashMap::default();
-    let shadows = HashSet::default();
+    let shadows = ImportShadows::default();
     collect_entry_import_field_uses(entries, &mut uses, &shadows);
     uses
 }
@@ -102,10 +131,10 @@ pub(super) fn import_field_uses(entries: &[Entry]) -> HashMap<String, ImportUse>
 pub(super) fn collect_entry_import_field_uses(
     entries: &[Entry],
     uses: &mut HashMap<String, ImportUse>,
-    shadows: &HashSet<Name>,
+    shadows: &ImportShadows<'_>,
 ) {
-    let mut entry_shadows = shadows.clone();
-    entry_shadows.extend(declared_entry_roots(entries));
+    let mut entry_shadows = shadows.child();
+    entry_shadows.names.extend(declared_entry_roots(entries));
     for entry in entries {
         match entry {
             Entry::Property(prop) => {
@@ -132,10 +161,10 @@ pub(super) fn collect_entry_import_field_uses(
             }
             Entry::ForGenerator(fgen) => {
                 collect_expr_import_field_uses(&fgen.collection, uses, &entry_shadows);
-                let mut body_shadows = entry_shadows.clone();
-                insert_name!(body_shadows, &fgen.val_var);
+                let mut body_shadows = entry_shadows.child();
+                insert_name!(body_shadows.names, &fgen.val_var);
                 if let Some(key_var) = &fgen.key_var {
-                    insert_name!(body_shadows, key_var);
+                    insert_name!(body_shadows.names, key_var);
                 }
                 collect_entry_import_field_uses(&fgen.body, uses, &body_shadows);
             }
@@ -166,7 +195,7 @@ pub(super) fn collect_entry_import_field_uses(
 pub(super) fn collect_expr_import_field_uses(
     expr: &Expr,
     uses: &mut HashMap<String, ImportUse>,
-    shadows: &HashSet<Name>,
+    shadows: &ImportShadows<'_>,
 ) {
     match expr {
         Expr::Ident(name) => record_whole_import_use(uses, shadows, name),
@@ -225,8 +254,8 @@ pub(super) fn collect_expr_import_field_uses(
         }
         Expr::Let(name, value, body) => {
             collect_expr_import_field_uses(value, uses, shadows);
-            let mut body_shadows = shadows.clone();
-            insert_name!(body_shadows, name);
+            let mut body_shadows = shadows.child();
+            insert_name!(body_shadows.names, name);
             collect_expr_import_field_uses(body, uses, &body_shadows);
         }
         Expr::Is(value, ty) | Expr::As(value, ty) | Expr::Checked(value, ty) => {
@@ -234,8 +263,8 @@ pub(super) fn collect_expr_import_field_uses(
             collect_type_import_field_uses(ty, uses, shadows);
         }
         Expr::Lambda(params, value) => {
-            let mut body_shadows = shadows.clone();
-            body_shadows.extend(params.iter().map(nm));
+            let mut body_shadows = shadows.child();
+            body_shadows.names.extend(params.iter().map(nm));
             collect_expr_import_field_uses(value, uses, &body_shadows);
         }
         Expr::TemplateLocals(locals, value) => {
@@ -300,7 +329,7 @@ pub(super) fn is_intrinsic_object_method(method: &str) -> bool {
 pub(super) fn collect_type_import_field_uses(
     ty: &crate::parser::TypeExpr,
     uses: &mut HashMap<String, ImportUse>,
-    shadows: &HashSet<Name>,
+    shadows: &ImportShadows<'_>,
 ) {
     match ty {
         crate::parser::TypeExpr::Named(name) => {
@@ -333,7 +362,7 @@ pub(super) fn collect_type_import_field_uses(
 
 pub(super) fn record_type_name_import_use(
     uses: &mut HashMap<String, ImportUse>,
-    shadows: &HashSet<Name>,
+    shadows: &ImportShadows<'_>,
     name: &str,
 ) {
     if let Some((root, field)) = name.split_once('.') {
@@ -345,7 +374,7 @@ pub(super) fn record_type_name_import_use(
 
 pub(super) fn record_field_import_use(
     uses: &mut HashMap<String, ImportUse>,
-    shadows: &HashSet<Name>,
+    shadows: &ImportShadows<'_>,
     name: &str,
     field: &str,
 ) {
@@ -367,7 +396,7 @@ pub(super) fn record_field_import_use(
 
 pub(super) fn record_whole_import_use(
     uses: &mut HashMap<String, ImportUse>,
-    shadows: &HashSet<Name>,
+    shadows: &ImportShadows<'_>,
     name: &str,
 ) {
     if !shadows.contains(name) {
@@ -563,7 +592,7 @@ fn expand_requested_fields_among(
         changed = false;
         for entry in entries {
             let mut refs = Names::default();
-            let shadows = Names::default();
+            let shadows = NameShadows::default();
             match entry {
                 Entry::Property(prop) if expanded.contains(&prop.name) => {
                     if let Some(ty) = &prop.type_ann {
@@ -636,7 +665,7 @@ fn expand_requested_fields_among(
 /// name such as `String`, which a property can rebind), so it is added to
 /// `refs` as a value read too.
 fn follow_definitions(definitions: &Definitions, refs: &mut Names, aliases: Option<&TypeAliases>) {
-    let shadows = Names::default();
+    let shadows = NameShadows::default();
     let types_as_values: Vec<Name> = refs
         .unbound_types
         .iter()
@@ -870,13 +899,6 @@ struct Names {
 }
 
 impl Names {
-    fn values(values: &HashSet<Name>) -> Self {
-        Names {
-            values: values.clone(),
-            ..Names::default()
-        }
-    }
-
     fn extend(&mut self, other: Names) {
         self.values.extend(other.values);
         self.types.extend(other.types);
@@ -888,6 +910,59 @@ impl Names {
     fn add_all_to(self, names: &mut HashSet<Name>) {
         names.extend(self.values);
         names.extend(self.types);
+    }
+}
+
+/// The names bound around an expression whose references are collected. Each
+/// binder adds a level over its parent, so entering an object body or a lambda
+/// does not copy every name bound outside it.
+#[derive(Default)]
+struct NameShadows<'a> {
+    parent: Option<&'a NameShadows<'a>>,
+    values: HashSet<Name>,
+    types: HashSet<Name>,
+}
+
+impl NameShadows<'_> {
+    fn values(values: &HashSet<Name>) -> Self {
+        NameShadows {
+            values: values.clone(),
+            ..NameShadows::default()
+        }
+    }
+
+    fn child(&self) -> NameShadows<'_> {
+        NameShadows {
+            parent: Some(self),
+            ..NameShadows::default()
+        }
+    }
+
+    fn extend(&mut self, names: Names) {
+        self.values.extend(names.values);
+        self.types.extend(names.types);
+    }
+
+    fn has_value(&self, name: &str) -> bool {
+        let mut level = Some(self);
+        while let Some(shadows) = level {
+            if shadows.values.contains(name) {
+                return true;
+            }
+            level = shadows.parent;
+        }
+        false
+    }
+
+    fn has_type(&self, name: &str) -> bool {
+        let mut level = Some(self);
+        while let Some(shadows) = level {
+            if shadows.types.contains(name) {
+                return true;
+            }
+            level = shadows.parent;
+        }
+        false
     }
 }
 
@@ -2324,7 +2399,7 @@ pub(super) fn module_dependent_members(entries: &[Entry]) -> indexmap::IndexSet<
                 collect_sibling_field_refs_entries(body, &mut refs);
                 if let Some(parent) = parent {
                     let mut parent_refs = Names::default();
-                    collect_name_root(parent, &mut parent_refs, &Names::default());
+                    collect_name_root(parent, &mut parent_refs, &NameShadows::default());
                     parent_refs.add_all_to(&mut refs);
                     refs.extend(qualified_member(parent, false).map(nm));
                 }
@@ -2485,7 +2560,7 @@ pub(super) fn collect_entry_refs(
     shadows: &HashSet<Name>,
 ) {
     let mut collected = Names::default();
-    let shadows = Names::values(shadows);
+    let shadows = NameShadows::values(shadows);
     collect_entry_refs_in(entries, &mut collected, &shadows, None, None);
     collected.add_all_to(refs);
 }
@@ -2495,7 +2570,7 @@ pub(super) fn collect_entry_refs(
 fn collect_entry_refs_in(
     entries: &[Entry],
     refs: &mut Names,
-    shadows: &Names,
+    shadows: &NameShadows<'_>,
     aliases: Option<&TypeAliases>,
     definitions: Option<&Definitions>,
 ) {
@@ -2557,11 +2632,11 @@ fn collect_entry_refs_in(
 fn collect_entry_refs_unnarrowed(
     entries: &[Entry],
     refs: &mut Names,
-    shadows: &Names,
+    shadows: &NameShadows<'_>,
     aliases: Option<&TypeAliases>,
     definitions: Option<&Definitions>,
 ) {
-    let mut entry_shadows = shadows.clone();
+    let mut entry_shadows = shadows.child();
     entry_shadows.extend(declared_entry_names(entries));
     for entry in entries {
         match entry {
@@ -2591,7 +2666,7 @@ fn collect_entry_refs_unnarrowed(
             }
             Entry::ForGenerator(fgen) => {
                 collect_expr_refs_in(&fgen.collection, refs, &entry_shadows, aliases, definitions);
-                let mut body_shadows = entry_shadows.clone();
+                let mut body_shadows = entry_shadows.child();
                 insert_name!(body_shadows.values, &fgen.val_var);
                 if let Some(key_var) = &fgen.key_var {
                     insert_name!(body_shadows.values, key_var);
@@ -2641,7 +2716,7 @@ pub(super) fn with_listing_locals(expr: &Expr, locals: &[(String, Expr)]) -> Exp
 /// constraint.
 pub(super) fn type_reference_names(ty: &crate::parser::TypeExpr) -> HashSet<Name> {
     let mut collected = Names::default();
-    collect_type_refs(ty, &mut collected, &Names::default(), None, None);
+    collect_type_refs(ty, &mut collected, &NameShadows::default(), None, None);
     let mut refs = HashSet::default();
     collected.add_all_to(&mut refs);
     refs
@@ -2654,7 +2729,7 @@ fn collect_type_names(ty: &crate::parser::TypeExpr, refs: &mut HashSet<Name>) {
 /// Adds to `refs` every name `expr` reads or names as a type.
 pub(super) fn collect_expr_refs(expr: &Expr, refs: &mut HashSet<Name>, shadows: &HashSet<Name>) {
     let mut collected = Names::default();
-    let shadows = Names::values(shadows);
+    let shadows = NameShadows::values(shadows);
     collect_expr_refs_in(expr, &mut collected, &shadows, None, None);
     collected.add_all_to(refs);
 }
@@ -2662,13 +2737,13 @@ pub(super) fn collect_expr_refs(expr: &Expr, refs: &mut HashSet<Name>, shadows: 
 fn collect_expr_refs_in(
     expr: &Expr,
     refs: &mut Names,
-    shadows: &Names,
+    shadows: &NameShadows<'_>,
     aliases: Option<&TypeAliases>,
     definitions: Option<&Definitions>,
 ) {
     match expr {
         Expr::Ident(name) => {
-            if !shadows.values.contains(name.as_str()) {
+            if !shadows.has_value(name.as_str()) {
                 insert_name!(refs.values, name);
             }
         }
@@ -2701,7 +2776,7 @@ fn collect_expr_refs_in(
         }
         Expr::Let(name, value, body) => {
             collect_expr_refs_in(value, refs, shadows, aliases, definitions);
-            let mut body_shadows = shadows.clone();
+            let mut body_shadows = shadows.child();
             insert_name!(body_shadows.values, name);
             collect_expr_refs_in(body, refs, &body_shadows, aliases, definitions);
         }
@@ -2710,7 +2785,7 @@ fn collect_expr_refs_in(
             collect_type_refs(ty, refs, shadows, aliases, definitions);
         }
         Expr::Lambda(params, value) => {
-            let mut body_shadows = shadows.clone();
+            let mut body_shadows = shadows.child();
             body_shadows.values.extend(params.iter().map(nm));
             collect_expr_refs_in(value, refs, &body_shadows, aliases, definitions);
         }
@@ -2757,7 +2832,7 @@ fn collect_expr_refs_in(
 fn collect_type_refs(
     ty: &crate::parser::TypeExpr,
     refs: &mut Names,
-    shadows: &Names,
+    shadows: &NameShadows<'_>,
     aliases: Option<&TypeAliases>,
     definitions: Option<&Definitions>,
 ) {
@@ -2783,7 +2858,7 @@ fn collect_type_refs(
             }
             // A type check binds the checked value's own names inside the
             // constraint, so they are not references to the enclosing scope.
-            let mut constraint_shadows = shadows.clone();
+            let mut constraint_shadows = shadows.child();
             constraint_shadows.values.extend(
                 constraint_bound_names_resolving(base, aliases)
                     .iter()
@@ -2794,21 +2869,21 @@ fn collect_type_refs(
     }
 }
 
-fn collect_name_root(name: &str, refs: &mut Names, shadows: &Names) {
+fn collect_name_root(name: &str, refs: &mut Names, shadows: &NameShadows<'_>) {
     let root = name.split('.').next().unwrap_or(name);
     if root.is_empty() {
         return;
     }
     let qualified = root.len() < name.len();
-    if !shadows.types.contains(root) {
+    if !shadows.has_type(root) {
         insert_name!(refs.types, root);
-        if !qualified && !shadows.values.contains(root) {
+        if !qualified && !shadows.has_value(root) {
             insert_name!(refs.unbound_types, root);
         }
     }
     // The root of a qualified name (`Dep.Item`) is a module, which may be a
     // property holding one (`Dep = import(...)`), so it's read as a value too.
-    if qualified && !shadows.values.contains(root) {
+    if qualified && !shadows.has_value(root) {
         insert_name!(refs.values, root);
     }
 }
