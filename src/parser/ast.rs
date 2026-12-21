@@ -347,9 +347,10 @@ pub(crate) fn check_signature(
 /// The name a `local` function's body binds, around the whole body, when the
 /// body calls the function by its name. The function's capture, taken as it
 /// was evaluated, cannot hold the function that holds it, so a call finds the
-/// name here instead (see [`calls_itself`]). A `local` function is no member
-/// of the `this` through which a method finds itself.
-pub(crate) const SELF_CALL: &str = "#self";
+/// name here instead (see [`self_call_name`]). A `local` function is no member
+/// of the `this` through which a method finds itself. No source can write the
+/// name: it holds a NUL, which an identifier, even a quoted one, cannot.
+pub(crate) const SELF_CALL: &str = "\0pklr:self";
 
 /// `body`, marked as the body of the function `name`, which calls itself.
 pub(crate) fn mark_self_call(name: &str, body: Expr) -> Expr {
@@ -360,11 +361,30 @@ pub(crate) fn mark_self_call(name: &str, body: Expr) -> Expr {
     )
 }
 
-/// Whether `body` is marked as that of the function `name` (see
-/// [`mark_self_call`]), which a call of `name` must bind to itself.
+/// The function `body` is marked as the body of (see [`mark_self_call`]), and
+/// the body under the mark. Passes that rewrite a function's body wrap it in
+/// bindings (failed reads, saved locals) which the mark stays under, so this is
+/// the one place that looks through them.
+pub(crate) fn self_call_name(body: &Expr) -> Option<(&str, &Expr)> {
+    let mut body = body;
+    loop {
+        match body {
+            Expr::Let(marker, value, rest) if marker == SELF_CALL => {
+                return match &**value {
+                    Expr::String(own) => Some((own, rest)),
+                    _ => None,
+                };
+            }
+            Expr::Let(_, _, rest) | Expr::TemplateLocals(_, rest) => body = rest,
+            _ => return None,
+        }
+    }
+}
+
+/// Whether `body` is that of the function `name` and marked as one that calls
+/// itself, which a call of `name` must bind to itself.
 pub(crate) fn calls_itself(name: &str, body: &Expr) -> bool {
-    matches!(body, Expr::Let(marker, value, _)
-        if marker == SELF_CALL && matches!(&**value, Expr::String(own) if &**own == name))
+    self_call_name(body).is_some_and(|(own, _)| own == name)
 }
 
 /// The declared types of the parameters `check_signature` checks, by name,
@@ -372,12 +392,7 @@ pub(crate) fn calls_itself(name: &str, body: &Expr) -> bool {
 /// function it calls, finds in them the type an argument is checked against.
 pub(crate) fn checked_param_types(body: &Expr) -> Vec<(&str, &TypeExpr)> {
     let mut types = Vec::new();
-    let mut body = body;
-    if let Expr::Let(marker, _, rest) = body
-        && marker == SELF_CALL
-    {
-        body = rest;
-    }
+    let mut body = self_call_name(body).map_or(body, |(_, rest)| rest);
     while let Expr::Let(_, value, rest) = body
         && let Expr::Checked(param, ty) = &**value
         && let Expr::Ident(name) = &**param

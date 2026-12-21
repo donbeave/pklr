@@ -1,0 +1,3 @@
+local step = 1
+local function f(n: Int): Int = if (n > 3) n else f(n + step)
+x = f(0)
