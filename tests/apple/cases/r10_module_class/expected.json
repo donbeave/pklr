@@ -1,0 +1,13 @@
+{
+  "childClass": "base",
+  "extClass": "ext",
+  "plainClass": "plain",
+  "baseClass": "base",
+  "extInner": "ext",
+  "amendedClass": "base",
+  "selfAmendedClass": "main",
+  "childIsBase": true,
+  "extIsBase": false,
+  "childModule": "child",
+  "plainModule": "plain"
+}

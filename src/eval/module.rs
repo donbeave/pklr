@@ -77,32 +77,19 @@ fn names_enclosing_object(name: &str) -> bool {
 }
 
 impl Evaluator {
-    /// The value of a module whose scope names its file: an instance of the
-    /// module's class. A scope that does not know its module keeps the plain
-    /// value.
-    pub(super) fn module_with_class(&self, props: &Arc<ObjectMap>, scope: &Scope) -> Value {
-        let Some(namespace) = scope.type_namespace.as_deref() else {
-            return Value::Object(Arc::clone(props), None);
-        };
-        let name = self.module_names.get(namespace).map_or_else(
-            || {
-                let file = namespace.rsplit(['/', '\\']).next().unwrap_or(namespace);
-                file.strip_suffix(".pkl").unwrap_or(file)
-            },
-            String::as_str,
-        );
-        Value::Object(
-            Arc::clone(props),
-            Some(module_binding_source(name, namespace)),
-        )
-    }
-
-    /// What a value of `module` says of the module: its name, which is that
-    /// of the module it amends if it amends one, and whether its source's
-    /// entries can declare all its properties.
+    /// What a value of `module` says of the module: its name and class,
+    /// which are those of the module it amends if it amends one, the module
+    /// itself, and whether its source's entries can declare all its
+    /// properties.
     fn module_identity(&mut self, module: &Module, path: &Path) -> ModuleIdentity {
+        let (name, class_path) = self.amended_module(module, path);
+        let class_namespace = self.module_type_namespace(&class_path);
+        let namespace = self.module_type_namespace(path);
         ModuleIdentity {
-            name: self.amended_module_name(module, path).into(),
+            class: stdlib::module_class_identity(&name, &class_namespace).into(),
+            declared: stdlib::module_class_identity(&module_display_name(module, path), &namespace)
+                .into(),
+            name: name.into(),
             declares_all: !self.inherits_stdlib_module(module, path),
         }
     }
@@ -1363,13 +1350,7 @@ impl Evaluator {
                 open.declarations = Some(Arc::new(declared));
                 open.locals = locals;
             }
-            // It is an instance of the module's class, as the finished
-            // module is.
-            let mut source = match self.module_with_class(&Arc::default(), &scope) {
-                Value::Object(_, Some(source)) => Arc::unwrap_or_clone(source),
-                _ => Arc::unwrap_or_clone(module_source(&module_display_name(module, path), None)),
-            };
-            source.module = Some(self.module_identity(module, path));
+            let mut source = module_source(self.module_identity(module, path));
             source.module_path = Some(Arc::from(path));
             source.hidden_members = hidden_members.clone();
             scope.set(
@@ -4098,8 +4079,6 @@ pub(super) fn settled_eq(old: Option<&Value>, new: Option<&Value>) -> bool {
     }
 }
 
-/// The source that names a module's class, so `module.getClass()` can tell
-/// which module the value is.
 /// The scope variable that holds the source a module's own value carries, so
 /// the value knows which of its members the module declares `hidden`.
 const MODULE_HIDDEN: &str = "\0module-hidden";
@@ -4123,13 +4102,9 @@ fn module_snapshot(scope: &Scope, props: &Arc<ObjectMap>) -> Value {
     Value::Object(Arc::clone(props), Some(Arc::new(source)))
 }
 
-fn module_binding_source(name: &str, namespace: &str) -> Arc<ObjectSource> {
-    module_source(name, Some(stdlib::module_class_identity(name, namespace)))
-}
-
-/// The source of a value of module `name`.
-fn module_source(name: &str, type_identity: Option<String>) -> Arc<ObjectSource> {
-    Arc::new(ObjectSource {
+/// The source of a value of the module `module` names, before its members.
+fn module_source(module: ModuleIdentity) -> ObjectSource {
+    ObjectSource {
         entries: Vec::new().into(),
         captured: SourceScope::default(),
         hidden_members: Default::default(),
@@ -4137,7 +4112,7 @@ fn module_source(name: &str, type_identity: Option<String>) -> Arc<ObjectSource>
         is_open: true,
         is_abstract: false,
         type_name: None,
-        type_identity,
+        type_identity: None,
         parent_type_names: Vec::new(),
         parent_type_identities: Vec::new(),
         entry_scopes: Vec::new(),
@@ -4150,14 +4125,10 @@ fn module_source(name: &str, type_identity: Option<String>) -> Arc<ObjectSource>
         module_annotations: None,
         kind: ObjectKind::Object,
         is_parsed_json: false,
-        // A source with no entries declares nothing of its own.
-        module: Some(ModuleIdentity {
-            name: name.into(),
-            declares_all: false,
-        }),
+        module: Some(module),
         module_path: None,
         prototype: None,
-    })
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,4 @@
+amends "base.pkl"
+import "pkl:reflect"
+x = 5
+output { value = List(module.getClass().toString(), reflect.Module(module).name, (module) { x = 6 }.getClass().toString()) }

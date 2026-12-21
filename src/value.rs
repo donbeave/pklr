@@ -477,6 +477,13 @@ pub(crate) struct ModuleIdentity {
     /// The name Pkl gives the module in errors: that of the module it amends,
     /// if it amends one.
     pub(crate) name: Arc<str>,
+    /// The identity of the module's class (see `module_class_identity`),
+    /// which `getClass()` hands back: that of the module it amends, if it
+    /// amends one, since amending a module makes an instance of its class.
+    pub(crate) class: Arc<str>,
+    /// The identity of the module itself, its own file, which `pkl:reflect`
+    /// describes.
+    pub(crate) declared: Arc<str>,
     /// Whether the source's entries declare every property of the module.
     /// One that inherits a standard-library module also has the properties
     /// that module declares, which pklr does not keep as entries.

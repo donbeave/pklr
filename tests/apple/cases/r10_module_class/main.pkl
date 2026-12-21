@@ -1,0 +1,16 @@
+import "pkl:reflect"
+import "base.pkl"
+import "child.pkl"
+import "ext.pkl"
+import "plain.pkl"
+childClass = child.getClass().toString()
+extClass = ext.getClass().toString()
+plainClass = plain.getClass().toString()
+baseClass = base.getClass().toString()
+extInner = ext.c
+amendedClass = (base) { x = 2 }.getClass().toString()
+selfAmendedClass = (module) {}.getClass().toString()
+childIsBase = child.getClass() == base.getClass()
+extIsBase = ext.getClass() == base.getClass()
+childModule = reflect.Module(child).name
+plainModule = reflect.Module(plain).name

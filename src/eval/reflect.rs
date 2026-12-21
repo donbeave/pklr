@@ -808,8 +808,8 @@ impl Evaluator {
         };
         let identity = source
             .as_ref()
-            .and_then(|source| source.type_identity.as_deref())
-            .filter(|identity| module_class_name(identity).is_some());
+            .and_then(|source| source.module.as_ref())
+            .map(|module| &*module.declared);
         let Some(identity) = identity else {
             return Err(unsupported_module());
         };

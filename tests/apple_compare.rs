@@ -696,6 +696,8 @@ cases!(
     r10_self_amend_local_body,
     r10_self_amend_local_body_import,
     r10_self_amend_inherited_body,
+    r10_module_class,
+    r10_module_class_amends,
     r10_typed_members_empty_module,
     r10_typed_members_generator,
     r10_typed_members_import_element,

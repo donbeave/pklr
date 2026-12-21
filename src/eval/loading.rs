@@ -1013,7 +1013,14 @@ impl Evaluator {
     /// The name pkl gives the class of a module that amends another: the
     /// name of the module at the root of its amends chain.
     pub(super) fn amended_module_name(&mut self, module: &Module, path: &Path) -> String {
+        self.amended_module(module, path).0
+    }
+
+    /// The name and path of the module at the end of `module`'s amends
+    /// chain: `module` itself if it amends none.
+    pub(super) fn amended_module(&mut self, module: &Module, path: &Path) -> (String, PathBuf) {
         let mut name = module_display_name(module, path);
+        let mut class_path = path.to_path_buf();
         let mut current = (module.amends.clone(), path.to_path_buf());
         for step in 0.. {
             let (Some(uri), from) = current else { break };
@@ -1034,9 +1041,10 @@ impl Evaluator {
                 break;
             };
             name = module_display_name(&base, &base_path);
+            class_path = base_path.clone();
             current = (base.amends.clone(), base_path);
         }
-        name
+        (name, class_path)
     }
 
     /// Whether a module in the amends or extends chain of `module` is a

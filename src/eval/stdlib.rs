@@ -289,14 +289,8 @@ pub(super) fn get_class(value: &Value) -> Result<Value> {
     let (name, identity) = match value {
         // A module's class is a `ModuleClass`, which `toString()` shows by the
         // module's name.
-        Value::Object(_, Some(source))
-            if source.is_module()
-                && source
-                    .type_identity
-                    .as_deref()
-                    .is_some_and(|identity| module_class_name(identity).is_some()) =>
-        {
-            ("ModuleClass", source.type_identity.clone())
+        Value::Object(_, Some(source)) if let Some(module) = &source.module => {
+            ("ModuleClass", Some(module.class.to_string()))
         }
         Value::Object(_, Some(source)) if source.kind == ObjectKind::Class => ("Class", None),
         Value::Object(_, Some(source)) if source.kind == ObjectKind::Mapping => ("Mapping", None),

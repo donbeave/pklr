@@ -60,9 +60,12 @@ Each path reached a result in round 9. Round 10 gives them one place:
 - An amendment may add only members its base declares
   (`check_new_members`/`check_amendment_body`, `src/eval/amend.rs`), the same
   rule for properties, generators and spreads, for a module and for a class
-  instance. A module value carries a `ModuleIdentity` (its name and path);
-  `module` and `this` of a module always carry its source, so no code tells a
-  module by a binding name or by a missing source.
+  instance. A module value carries a `ModuleIdentity`: its name, its class
+  (that of the module it amends, if it amends one), which `getClass()`
+  returns, and the module itself, which `reflect.Module` describes; an
+  imported, amended or in-flight module value says the same. `module` and
+  `this` of a module always carry its source, so no code tells a module by a
+  binding name or by a missing source.
 - A constraint reads a module `local` as the amended receiver sees it: the
   local is evaluated in the receiver's scope and `this` is the checked value
   only inside the constraint itself (`Expr::TemplateLocals`, also carried
@@ -79,8 +82,9 @@ Removed: `reload_module_whole` and its cache `reloaded_modules`,
 the module without a source, `poison_module_arguments` with
 `module_arg_members`/`module_arg_used`, the four open-class member checks and
 `validate_new_object_body` (now `check_new_members`), `module_for_type_check`,
-and the `getClass`/`reflect` paths that recognised a module by its binding
-name. `with_type_locals`/`shadow_type_reads` stay: they carry a module's late
+the `getClass`/`reflect` paths that recognised a module by its binding
+name, and `module_with_class`/`module_binding_source`, which kept a module's
+class only on its `module` binding. `with_type_locals`/`shadow_type_reads` stay: they carry a module's late
 locals into a constraint, now also into the text of a constrained base type.
 
 ## Known faults that are not fixed here
