@@ -1209,6 +1209,16 @@ impl Evaluator {
         // then classes (exported so they're accessible via dotted paths, e.g.
         // `import "helpers.pkl"` → `helpers.ClassName`), then properties. A
         // failed property that would be rendered fails the module.
+        // What the base made of each member this module amends with a body.
+        let amended_base_values: HashMap<Name, Value> = body
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Property(prop) if prop.body.is_some() && prop.value.is_none() => {
+                    Some((prop.name.clone(), base_obj.get(&*prop.name)?.clone()))
+                }
+                _ => None,
+            })
+            .collect();
         let mut out = base_obj;
         let mut poisoned_members = IndexMap::new();
         for entry in body.iter() {
@@ -1357,6 +1367,7 @@ impl Evaluator {
         // A module that is the base of another does not rebuild it: the
         // module amending it does, from every layer, and a chain of them
         // would otherwise rebuild the object once per module.
+        let mut reused_values = Vec::new();
         let composed_amendments: Vec<Arc<Property>> = child_candidates
             .iter()
             .filter(|prop| !evaluated_as_base && prop.body.is_some() && prop.value.is_none())
@@ -1365,10 +1376,48 @@ impl Evaluator {
                     inherited.name == prop.name
                         && (inherited.value.is_some() || inherited.body.is_some())
                 })?;
+                // An expression that reads nothing a module could override
+                // made the value the base holds: the body amends that value,
+                // so the expression is evaluated once, as in Pkl.
+                let reads_overridable = |name: &Name| {
+                    matches!(&**name, "this" | "module" | "super" | "outer")
+                        || &**name == DYNAMIC_SIBLING_REF
+                        || late_inherited_properties.iter().any(|p| p.name == *name)
+                        || child_candidates.iter().any(|p| p.name == *name)
+                };
+                let reused = match (&inherited.value, amended_base_values.get(&inherited.name)) {
+                    // A module's amendment of the member is rebuilt from its
+                    // layers, not from the value it made, and so is a
+                    // `Listing` or `Mapping`, whose type arguments check only
+                    // the entries its own expression wrote.
+                    (Some(expr), Some(value))
+                        if !matches!(expr, Expr::Binop(BinOp::Add, _, right)
+                            if overlay_body(right).is_some())
+                            && !matches!(value, Value::List(_))
+                            && !matches!(value, Value::Object(_, Some(source))
+                                if source.kind == ObjectKind::Mapping)
+                            && !property_reference_names(inherited)
+                                .iter()
+                                .any(reads_overridable) =>
+                    {
+                        let binding = format!("{BASE_VALUE}{}", inherited.name);
+                        let reused = Arc::new(Property {
+                            value: Some(Expr::Ident(binding.clone())),
+                            ..(**inherited).clone()
+                        });
+                        reused_values.push((binding, value.clone()));
+                        Some(reused)
+                    }
+                    _ => None,
+                };
+                let inherited = reused.as_ref().unwrap_or(inherited);
                 let composed = compose_amended_object(inherited, prop, None, &scope);
                 composed.value.is_some().then_some(composed)
             })
             .collect();
+        for (binding, value) in reused_values {
+            scope.set(&binding, value);
+        }
         let mut late_child_properties: Vec<&Property> = Vec::new();
         for composed in &composed_amendments {
             late_bound_names.insert(composed.name.clone());
@@ -3862,6 +3911,10 @@ pub(super) fn settled_eq(old: Option<&Value>, new: Option<&Value>) -> bool {
 /// the value knows which of its members the module declares `hidden`.
 const MODULE_HIDDEN: &str = "\0module-hidden";
 
+/// The prefix of the scope variable that holds the value a base made of a
+/// member this module amends, which the amendment builds on.
+const BASE_VALUE: &str = "\0base-value:";
+
 /// The value of a module as seen from inside it: `module` and `this`.
 fn module_snapshot(scope: &Scope, props: &Arc<ObjectMap>) -> Value {
     let source = match scope.get(MODULE_HIDDEN) {
@@ -4051,6 +4104,28 @@ mod late_binding_pass_tests {
                 2 * depth + 4
             );
         }
+    }
+
+    /// A body amending a member of the module it amends builds on the value
+    /// the base made: the base's expression is evaluated once, as in Pkl.
+    #[test]
+    fn amending_a_base_member_evaluates_its_expression_once() {
+        let dir = Modules(std::env::temp_dir().join(format!(
+            "pklr-amended-evals-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        )));
+        std::fs::create_dir_all(&dir.0).unwrap();
+        std::fs::write(dir.0.join("base.pkl"), "x = trace(new Dynamic { a = 1 })\n").unwrap();
+        std::fs::write(dir.0.join("main.pkl"), "amends \"base.pkl\"\nx { b = 2 }\n").unwrap();
+        let mut evaluator = Evaluator::default();
+        let json = evaluator
+            .eval_file(&dir.0.join("main.pkl"))
+            .unwrap()
+            .to_json();
+
+        assert_eq!(json["x"], serde_json::json!({"a": 1, "b": 2}));
+        assert_eq!(evaluator.traces_run, 1);
     }
 
     /// Evaluate `Child.pkl`, which amends `Template.pkl`.

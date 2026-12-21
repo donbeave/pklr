@@ -1,0 +1,3 @@
+amends "base.pkl"
+y = 5
+x { b = 2 }

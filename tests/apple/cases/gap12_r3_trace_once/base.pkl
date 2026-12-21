@@ -1,0 +1,1 @@
+x = trace(new Dynamic { a = 1 })

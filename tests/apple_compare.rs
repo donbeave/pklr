@@ -464,4 +464,8 @@ cases!(
     gap12_r2_hidden_kept_module,
     gap12_r2_hidden_redecl_class,
     gap12_r2_hidden_redecl_module,
+    gap12_r3_base_local_reads_member,
+    gap12_r3_base_object_self_ref,
+    gap12_r3_base_reads_member,
+    gap12_r3_trace_once,
 );
