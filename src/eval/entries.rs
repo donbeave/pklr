@@ -781,6 +781,7 @@ impl Evaluator {
             deferred_members: IndexMap::new(),
             non_const_members,
             bound_members,
+            recovered_members: HashSet::default(),
             inherited_seeded,
             map: ObjectMap::default(),
             member_entry_indices: HashMap::default(),
@@ -1389,6 +1390,9 @@ impl Evaluator {
             st.non_const_members.insert(prop.name.clone());
         }
         st.bound_members.insert(prop.name.clone());
+        if recovered {
+            st.recovered_members.insert(prop.name.clone());
+        }
         self.guard_const_local_lambdas(
             &mut st.child_scope,
             &cx.deferred_lambdas,
@@ -2535,8 +2539,8 @@ impl Evaluator {
     }
 
     /// Bind again each lambda property that reads a member a later entry
-    /// bound, or another such lambda: it captured the object as it was when
-    /// it was written. Returns whether any was.
+    /// bound, or a retry did, or another such lambda: it captured the object
+    /// as it was when it was written. Returns whether any was.
     fn rebind_member_lambdas(&mut self, cx: &BodyContext, st: &mut BodyState) -> Result<bool> {
         let Some(last_bound) = st.member_entry_indices.values().copied().max() else {
             return Ok(false);
@@ -2558,15 +2562,16 @@ impl Evaluator {
             }
             let mut refs = HashSet::default();
             collect_expr_refs(expr, &mut refs, &HashSet::default());
-            let reads_later = entry_index < last_bound
-                && refs.iter().any(|name| {
-                    &**name == "this"
-                        || st.this_aliases.contains(name)
-                        || st
-                            .member_entry_indices
-                            .get(name)
-                            .is_some_and(|bound| *bound > entry_index)
-                });
+            let reads_later = refs.iter().any(|name| {
+                st.recovered_members.contains(name)
+                    || (entry_index < last_bound
+                        && (&**name == "this"
+                            || st.this_aliases.contains(name)
+                            || st
+                                .member_entry_indices
+                                .get(name)
+                                .is_some_and(|bound| *bound > entry_index)))
+            });
             lambdas.push((entry_index, prop, refs, reads_later));
         }
         let mut stale: Vec<bool> = lambdas.iter().map(|lambda| lambda.3).collect();
@@ -2763,6 +2768,9 @@ struct BodyState<'a> {
     /// The members a const local may not read.
     non_const_members: HashSet<Name>,
     bound_members: HashSet<Name>,
+    /// The members a retry bound, after the entries that follow them. A lambda
+    /// bound before then captured the member as failed.
+    recovered_members: HashSet<Name>,
     /// Inherited members whose entries are evaluated again. Until its first
     /// entry runs, a member holds the parent's final value.
     inherited_seeded: HashSet<&'a str>,

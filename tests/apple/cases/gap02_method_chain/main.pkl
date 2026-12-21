@@ -1,0 +1,7 @@
+class Greeter {
+  names: List<String> = List("a")
+  greetings: List<String> = names.map((n) -> greet(n))
+  function greet(n: String): String = helper(n)
+  function helper(n: String): String = "hi \(n)"
+}
+result = new Greeter {}.greetings

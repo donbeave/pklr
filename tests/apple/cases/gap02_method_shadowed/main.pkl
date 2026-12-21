@@ -1,0 +1,8 @@
+function greet(n: String): String = "outer \(n)"
+class Greeter {
+  names: List<String> = List("a")
+  greetings: List<String> = names.map((n) -> greet(n))
+  function greet(n: String): String = "inner \(n)"
+}
+result = new Greeter {}.greetings
+resultOuter = greet("z")

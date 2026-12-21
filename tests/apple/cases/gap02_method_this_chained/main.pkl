@@ -1,0 +1,8 @@
+class G {
+  names = List("a")
+  hidden greetings = names.map((n) -> greet(n))
+  function greet(n) = "hi \(n)"
+  function all() = this.greetings
+  function all2() = all()
+}
+result = new G {}.all2()

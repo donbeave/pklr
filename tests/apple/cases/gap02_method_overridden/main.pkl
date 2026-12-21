@@ -1,0 +1,10 @@
+open class A {
+  names: List<String> = List("a")
+  greetings: List<String> = names.map((n) -> greet(n))
+  function greet(n: String): String = "A \(n)"
+}
+class B extends A {
+  function greet(n: String): String = "B \(n)"
+}
+result = new B {}.greetings
+resultA = new A {}.greetings
