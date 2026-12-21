@@ -1458,7 +1458,7 @@ impl Evaluator {
             .filter(|prop| !has_modifier(&prop.modifiers, Modifier::Local))
             .map(|prop| prop.name.clone())
             .collect();
-        let locals = module_local_bindings(body, &scope, &amendable);
+        let locals = module_local_bindings(module, &scope, &amendable);
         let template_locals = (!locals.is_empty()).then(|| LocalBindings(Arc::new(locals.clone())));
         for (prop, inherited) in late_inherited_properties
             .iter()
@@ -2179,13 +2179,14 @@ impl Evaluator {
         depth: usize,
     ) -> Result<Scope> {
         let mut template_scope = scope.child();
+        let mut bound_types = Arc::new(LocalTypes::default());
         for (name, binding) in locals.0.iter() {
-            let local = match binding {
+            let late = match binding {
                 LocalBinding::Value(value) => {
                     template_scope.set(name, value.clone());
                     continue;
                 }
-                LocalBinding::Late(local) => local,
+                LocalBinding::Late(late) => late,
                 LocalBinding::Restore => {
                     if let Some(value) = scope.get(name) {
                         template_scope.set(name, value.clone());
@@ -2193,10 +2194,23 @@ impl Evaluator {
                     continue;
                 }
             };
-            let Some(expr) = &local.value else { continue };
+            let Some(expr) = &late.prop.value else {
+                continue;
+            };
+            // The base's `local` types are no members of the module that binds
+            // this, so the local brings the ones it names.
+            if !Arc::ptr_eq(&late.types, &bound_types) {
+                for (alias, ty) in late.types.aliases.iter() {
+                    template_scope.set_type_alias(Arc::clone(alias), Arc::clone(ty));
+                }
+                for (key, value) in late.types.values.iter() {
+                    template_scope.set(key, value.clone());
+                }
+                bound_types = Arc::clone(&late.types);
+            }
             let result = self
                 .eval_expr(expr, &template_scope, depth + 1)
-                .and_then(|value| match &local.type_ann {
+                .and_then(|value| match &late.prop.type_ann {
                     Some(ty) => self.check_local_value(value, ty, &template_scope, depth),
                     None => Ok(value),
                 });

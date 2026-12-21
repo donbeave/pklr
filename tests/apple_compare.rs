@@ -46,6 +46,9 @@ macro_rules! cases {
 }
 
 cases!(
+    gap01_late_alias,
+    gap01_late_alias_is,
+    gap01_late_alias_violated,
     gap01_local_function,
     gap01_local_property,
     gap01_no_default,

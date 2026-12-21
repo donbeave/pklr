@@ -1,0 +1,4 @@
+local typealias Port = Int(isBetween(1, 65535))
+port: Int = 80
+local p: Port = port
+result = p

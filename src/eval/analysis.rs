@@ -2702,8 +2702,8 @@ fn collect_expr_refs_in(
         Expr::TemplateLocals(locals, value) => {
             // A local evaluated anew reads through to the module's members.
             for (_, binding) in locals.0.iter() {
-                if let LocalBinding::Late(local) = binding
-                    && let Some(local_value) = &local.value
+                if let LocalBinding::Late(late) = binding
+                    && let Some(local_value) = &late.prop.value
                 {
                     collect_expr_refs_in(local_value, refs, shadows, aliases, definitions);
                 }

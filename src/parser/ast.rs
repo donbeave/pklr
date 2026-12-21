@@ -559,10 +559,34 @@ pub enum LocalBinding {
     Value(crate::value::Value),
     /// A member that reads one an amending module may override: it is
     /// evaluated where it is bound, after the bindings listed before it.
-    Late(std::sync::Arc<Property>),
+    Late(std::sync::Arc<LateLocal>),
     /// The name is hidden from the expression, by a parameter for one, though
     /// a late binding reads it: bind it to what it was before these bindings.
     Restore,
+}
+
+/// A `local` member bound by its expression.
+#[derive(Debug)]
+pub struct LateLocal {
+    pub(crate) prop: std::sync::Arc<Property>,
+    /// The `local` type aliases and classes its expression and type may name,
+    /// which the module evaluating the binding cannot see.
+    pub(crate) types: std::sync::Arc<LocalTypes>,
+}
+
+impl LateLocal {
+    pub(crate) fn new(prop: std::sync::Arc<Property>, types: std::sync::Arc<LocalTypes>) -> Self {
+        Self { prop, types }
+    }
+}
+
+/// The `local` type aliases and classes of a module, as its saved scope held
+/// them.
+#[derive(Debug, Default)]
+pub(crate) struct LocalTypes {
+    pub(crate) aliases: crate::value::TypeAliasMap,
+    /// The classes, and the aliases' markers and values, by name.
+    pub(crate) values: Vec<(std::sync::Arc<str>, crate::value::Value)>,
 }
 
 impl PartialEq for LocalBindings {

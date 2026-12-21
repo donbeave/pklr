@@ -2094,11 +2094,12 @@ pub(super) fn overlay_body(expr: &Expr) -> Option<(&Body, Option<&LocalBindings>
 /// follows the amending module's value, so it is bound as its expression.
 /// Those come last, each after the ones it reads.
 pub(super) fn module_local_bindings(
-    body: &[Entry],
+    module: &Module,
     scope: &Scope,
     amendable: &HashSet<Name>,
 ) -> Vec<(Name, LocalBinding)> {
-    let locals: Vec<(&Arc<Property>, HashSet<Name>)> = body
+    let locals: Vec<(&Arc<Property>, HashSet<Name>)> = module
+        .body
         .iter()
         .filter_map(|entry| match entry {
             Entry::Property(prop)
@@ -2138,6 +2139,11 @@ pub(super) fn module_local_bindings(
         .iter()
         .filter(|(prop, _)| late.contains(&prop.name))
         .collect();
+    let types = Arc::new(if pending.is_empty() {
+        LocalTypes::default()
+    } else {
+        local_types(module, scope)
+    });
     while !pending.is_empty() {
         // Locals that read each other have no such order: take the first.
         let next = pending
@@ -2149,9 +2155,38 @@ pub(super) fn module_local_bindings(
             })
             .unwrap_or(0);
         let (prop, _) = pending.remove(next);
-        bindings.push((prop.name.clone(), LocalBinding::Late(Arc::clone(prop))));
+        let late = LateLocal::new(Arc::clone(prop), Arc::clone(&types));
+        bindings.push((prop.name.clone(), LocalBinding::Late(Arc::new(late))));
     }
     bindings
+}
+
+/// The `local` type aliases and classes of `module`, as `scope` holds them.
+fn local_types(module: &Module, scope: &Scope) -> LocalTypes {
+    let mut types = LocalTypes::default();
+    let aliases = scope.flatten_type_aliases();
+    for entry in module.body.iter() {
+        let name = match entry {
+            Entry::TypeAlias(name, ..) if module.local_type_aliases.contains(name) => {
+                for key in [name.as_str(), &generic_alias_key(name)] {
+                    if let Some((key, alias)) = aliases.get_key_value(key) {
+                        types.aliases.insert(Arc::clone(key), Arc::clone(alias));
+                    }
+                }
+                name
+            }
+            Entry::ClassDef(name, modifiers, ..) if modifiers.contains(&Modifier::Local) => name,
+            _ => continue,
+        };
+        // A class, or an alias of one, is a value too, and an alias is
+        // marked as a type among the values.
+        for key in [name.clone(), type_alias_marker(name)] {
+            if let Some(value) = scope.get(&key) {
+                types.values.push((Arc::from(key), value.clone()));
+            }
+        }
+    }
+    types
 }
 
 /// Every value among `bindings`, and the late ones an expression reading
@@ -2185,7 +2220,7 @@ fn hide_bindings(
     let needed: HashSet<Name> = bindings
         .iter()
         .filter_map(|(_, binding)| match binding {
-            LocalBinding::Late(local) => Some(property_reference_names(local)),
+            LocalBinding::Late(late) => Some(property_reference_names(&late.prop)),
             _ => None,
         })
         .flatten()
@@ -2215,8 +2250,8 @@ pub(super) fn read_bindings(
         if !reads.contains(name) {
             continue;
         }
-        if let LocalBinding::Late(local) = binding {
-            reads.extend(property_reference_names(local));
+        if let LocalBinding::Late(late) = binding {
+            reads.extend(property_reference_names(&late.prop));
         }
         seen.push((name.clone(), binding.clone()));
     }

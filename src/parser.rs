@@ -17,7 +17,9 @@ pub use ast::{
     LocalBinding, LocalBindings, Modifier, Module, Property, StringInterpPart, TraceSite, TypeExpr,
     UnOp, WhenGenerator,
 };
-pub(crate) use ast::{BodylessMethod, Declaration, MethodSignature, SourcePos};
+pub(crate) use ast::{
+    BodylessMethod, Declaration, LateLocal, LocalTypes, MethodSignature, SourcePos,
+};
 pub(crate) use ast::{
     calls_itself, checked_param_types, has_untyped_result_new, infer_method_return_new,
     mixin_typed_new, rewrite_untyped_result_new,
