@@ -1,0 +1,3 @@
+extends "base.pkl"
+secret = "LEAK"
+output { value = module }

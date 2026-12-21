@@ -1008,6 +1008,7 @@ impl Evaluator {
         let source = ObjectSource {
             entries: entries.clone(),
             captured: SourceScope::lazy(&st.child_scope, hidden_aliases, Vec::new()),
+            hidden_members: Default::default(),
             body_members: cx
                 .own_body
                 .clone()
@@ -1474,6 +1475,13 @@ impl Evaluator {
                         );
                         replace_failed_members(cx, st, &m);
                         extend_object_entries(&mut st.map, &m, cx.mapping_entries);
+                        // A spread that assigns a member the base declares
+                        // `hidden` keeps it out of the output as well.
+                        if !cx.mapping_entries
+                            && let Some(inherited) = cx.inherited_source
+                        {
+                            drop_hidden_generated_members(&mut st.map, &m, inherited);
+                        }
                         st.member_entry_indices
                             .extend(m.keys().cloned().map(|key| (key, entry_index)));
                         if let Some(source) = source {
@@ -2051,6 +2059,7 @@ impl Evaluator {
                     None => ObjectSource {
                         entries: vec![].into(),
                         captured: SourceScope::default(),
+                        hidden_members: Default::default(),
                         body_members: HashSet::default(),
                         is_open: true,
                         is_abstract: false,
@@ -2187,7 +2196,7 @@ impl Evaluator {
         if !cx.mapping_entries
             && let Some(inherited) = cx.inherited_source
         {
-            drop_hidden_generated_members(&mut st.map, m, &inherited.entries);
+            drop_hidden_generated_members(&mut st.map, m, inherited);
         }
         st.member_entry_indices
             .extend(m.keys().cloned().map(|key| (key, entry_index)));
@@ -3502,15 +3511,9 @@ fn names_constrained_dynamic(ty: &crate::parser::TypeExpr, scope: &Scope) -> boo
 
 /// Remove from `map` the members of `generated` that `base` declares hidden.
 #[inline(never)]
-fn drop_hidden_generated_members(map: &mut ObjectMap, generated: &ObjectMap, base: &[Entry]) {
+fn drop_hidden_generated_members(map: &mut ObjectMap, generated: &ObjectMap, base: &ObjectSource) {
     for key in generated.keys() {
-        let hidden = base.iter().any(|entry| {
-            matches!(entry, Entry::Property(prop)
-                if *prop.name == **key
-                    && is_hidden(&prop.modifiers)
-                    && !has_modifier(&prop.modifiers, Modifier::Local))
-        });
-        if hidden {
+        if declares_hidden(base, key) {
             map.shift_remove(key);
         }
     }

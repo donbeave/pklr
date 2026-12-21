@@ -1,0 +1,3 @@
+open module b
+extends "a.pkl"
+other = 1

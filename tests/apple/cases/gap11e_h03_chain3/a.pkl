@@ -1,0 +1,2 @@
+open module a
+hidden secret: String = "a"

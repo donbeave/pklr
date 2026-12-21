@@ -337,6 +337,7 @@ impl Evaluator {
                                 vec![name_of("outer"), name_of("this")],
                                 vec!["outer", "this"],
                             ),
+                            hidden_members: Default::default(),
                             body_members: source_body_members,
                             is_open: true,
                             is_abstract: false,
@@ -486,6 +487,7 @@ impl Evaluator {
                                     ObjectSource {
                                         entries: Vec::new().into(),
                                         captured: SourceScope::default(),
+                                        hidden_members: Default::default(),
                                         body_members: HashSet::default(),
                                         is_open,
                                         is_abstract: false,
@@ -533,6 +535,7 @@ impl Evaluator {
                             let mut src = ObjectSource {
                                 entries: Vec::new().into(),
                                 captured: SourceScope::default(),
+                                hidden_members: Default::default(),
                                 body_members: HashSet::default(),
                                 is_open: true,
                                 is_abstract: false,

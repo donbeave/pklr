@@ -1,0 +1,7 @@
+class A {
+  hidden s: String = "a"
+  v = 1 
+}
+local base = new A {}
+o1 = (base) { s = "LEAK" }
+o2 = (o1) { v = 2 }

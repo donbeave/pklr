@@ -1,0 +1,4 @@
+amends "base.pkl"
+o { inner { k = "LEAK" } }
+lst { new { k = "LEAK2" } }
+mp { ["b"] { k = "LEAK3" } }

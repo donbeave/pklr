@@ -1,0 +1,9 @@
+open class A {
+  hidden s: String = "a"
+  v = 1 
+}
+class B extends A {
+  s = "LEAK" 
+}
+o1 = new B {}
+o2 = new B { s = "LEAK2" }

@@ -1154,14 +1154,38 @@ impl Evaluator {
             expand_requested_fields(&dependency_entries, fields, &inherited_builtins)
         });
 
+        // A hidden member is declared by the module (or one it extends), so
+        // an amendment of this module's value cannot make it render.
+        let hidden_members: HashSet<Arc<str>> = late_inherited_properties
+            .iter()
+            .map(|prop| &**prop)
+            .chain(body.iter().filter_map(|entry| match entry {
+                Entry::Property(prop) => Some(&**prop),
+                _ => None,
+            }))
+            .filter(|prop| {
+                is_hidden(&prop.modifiers) && !has_modifier(&prop.modifiers, Modifier::Local)
+            })
+            .map(|prop| prop.name.clone())
+            .collect();
+        if !hidden_members.is_empty() {
+            let mut source = Arc::unwrap_or_clone(module_source(None));
+            source.hidden_members = hidden_members.clone();
+            scope.set(
+                MODULE_HIDDEN,
+                Value::Object(Arc::default(), Some(Arc::new(source))),
+            );
+        }
+
         // Inherited members are visible by name and through `this`/`module`
         // from the start; this module's members join them as they evaluate.
         let mut all_props = Arc::new(base_obj.clone());
         for (k, v) in &base_obj {
             scope.set(k, v.clone());
         }
-        scope.set("this", Value::Object(Arc::clone(&all_props), None));
-        scope.set("module", Value::Object(Arc::clone(&all_props), None));
+        let snapshot = module_snapshot(&scope, &all_props);
+        scope.set("this", snapshot.clone());
+        scope.set("module", snapshot);
 
         let ModuleMembers {
             class_names,
@@ -1635,6 +1659,10 @@ impl Evaluator {
             && poisoned_members.is_empty()
             && !is_abstract
             && module_annotations.is_none()
+            && hidden_members.is_empty()
+            // An imported module keeps its classes as members, which only a
+            // module's source tells from a property when it is amended.
+            && (depth == 0 || class_names.is_empty())
         {
             None
         } else {
@@ -1642,6 +1670,7 @@ impl Evaluator {
                 entries: Vec::new().into(),
                 captured: SourceScope::default(),
                 body_members: HashSet::default(),
+                hidden_members,
                 is_open: true,
                 is_abstract,
                 type_name: None,
@@ -2100,7 +2129,7 @@ impl Evaluator {
                 probe_scope.set_member_poison(name, Some(message.clone()));
                 probe_properties.shift_remove(name.as_ref());
             }
-            let probe_snapshot = Value::Object(Arc::new(probe_properties), None);
+            let probe_snapshot = module_snapshot(&scope, &Arc::new(probe_properties));
             probe_scope.set("this", probe_snapshot.clone());
             probe_scope.set("module", probe_snapshot);
             // A local helper can retain an already-computed value,
@@ -2325,7 +2354,7 @@ impl Evaluator {
                         {
                             out.insert(prop.name.as_ref().into(), value);
                         }
-                        let snapshot = Value::Object(Arc::clone(all_props), None);
+                        let snapshot = module_snapshot(scope, all_props);
                         scope.set("this", snapshot.clone());
                         scope.set("module", snapshot);
                     }
@@ -2411,7 +2440,7 @@ impl Evaluator {
                         {
                             out.insert(prop.name.as_ref().into(), value);
                         }
-                        let snapshot = Value::Object(Arc::clone(all_props), None);
+                        let snapshot = module_snapshot(scope, all_props);
                         scope.set("this", snapshot.clone());
                         scope.set("module", snapshot);
                     }
@@ -2646,7 +2675,7 @@ impl Evaluator {
                                         name.clone(),
                                         defaults.declared_as_member(name),
                                     );
-                                    let snapshot = Value::Object(Arc::clone(all_props), None);
+                                    let snapshot = module_snapshot(scope, all_props);
                                     scope.set("this", snapshot.clone());
                                     scope.set("module", snapshot);
                                 }
@@ -2759,7 +2788,7 @@ impl Evaluator {
                         {
                             scope.declare(&prop.name, partial.clone());
                             module_props_insert(scope, all_props, prop.name.clone(), partial);
-                            let snapshot = Value::Object(Arc::clone(all_props), None);
+                            let snapshot = module_snapshot(scope, all_props);
                             scope.set("this", snapshot.clone());
                             scope.set("module", snapshot);
                             property_result = self.eval_property_with(prop, scope, depth, true);
@@ -2804,7 +2833,7 @@ impl Evaluator {
                             // Track in all_props (including hidden) for `this`/`module`
                             module_props_insert(scope, all_props, prop.name.clone(), v.clone());
                             // Update `this` and `module` with all properties (including hidden)
-                            let snapshot = Value::Object(Arc::clone(all_props), None);
+                            let snapshot = module_snapshot(scope, all_props);
                             scope.set("this", snapshot.clone());
                             scope.set("module", snapshot);
                             evaluated.insert(&prop.name, v);
@@ -3804,6 +3833,19 @@ pub(super) fn settled_eq(old: Option<&Value>, new: Option<&Value>) -> bool {
 
 /// The source that names a module's class, so `module.getClass()` can tell
 /// which module the value is.
+/// The scope variable that holds the source a module's own value carries, so
+/// the value knows which of its members the module declares `hidden`.
+const MODULE_HIDDEN: &str = "\0module-hidden";
+
+/// The value of a module as seen from inside it: `module` and `this`.
+fn module_snapshot(scope: &Scope, props: &Arc<ObjectMap>) -> Value {
+    let source = match scope.get(MODULE_HIDDEN) {
+        Some(Value::Object(_, source)) => source.clone(),
+        _ => None,
+    };
+    Value::Object(Arc::clone(props), source)
+}
+
 fn module_binding_source(name: &str, namespace: &str) -> Arc<ObjectSource> {
     module_source(Some(stdlib::module_class_identity(name, namespace)))
 }
@@ -3812,6 +3854,7 @@ fn module_source(type_identity: Option<String>) -> Arc<ObjectSource> {
     Arc::new(ObjectSource {
         entries: Vec::new().into(),
         captured: SourceScope::default(),
+        hidden_members: Default::default(),
         body_members: HashSet::default(),
         is_open: true,
         is_abstract: false,

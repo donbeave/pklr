@@ -10857,8 +10857,6 @@ fn a_marked_nullable_type_stays_apart_from_a_quoted_alias_of_that_spelling() {
     );
 }
 
-/// An instance an extending module assigns with `x = new { ... }` keeps the
-/// order its class declares its members in when a later module amends it.
 fn eval_text_files(tag: &str, files: &[(&str, &str)]) -> String {
     let temp = TestTempDir::new(&format!("pklr_test_member_order_{tag}"));
     for (name, source) in files {
@@ -10867,6 +10865,8 @@ fn eval_text_files(tag: &str, files: &[(&str, &str)]) -> String {
     pklr::eval_to_text(&temp.path().join("main.pkl")).unwrap()
 }
 
+/// An instance an extending module assigns with `x = new { ... }` keeps the
+/// order its class declares its members in when a later module amends it.
 #[test]
 fn an_amended_replacing_instance_keeps_the_class_member_order() {
     let a =
@@ -10878,4 +10878,40 @@ fn an_amended_replacing_instance_keeps_the_class_member_order() {
     let main = "amends \"b.pkl\"\nf { a = 3 }\n";
     let text = eval_text_files("one", &[("a.pkl", a), ("b.pkl", b), ("main.pkl", main)]);
     assert_eq!(text, "f {\n  a = 3\n  b = 7\n  c = 3\n}\n");
+}
+
+/// A member the declaring module makes `hidden` stays out of every rendering
+/// of an amending module that assigns it.
+#[test]
+fn an_amending_module_keeps_a_hidden_member_out_of_every_renderer() {
+    let base = "hidden secret: String = \"base\"\npub = 1\n";
+    let cases = [
+        (
+            "yaml",
+            "output { renderer = new YamlRenderer {} }",
+            "pub: 1",
+        ),
+        ("pcf", "output { renderer = new PcfRenderer {} }", "pub = 1"),
+        (
+            "properties",
+            "output { renderer = new PropertiesRenderer {} }",
+            "pub = 1",
+        ),
+        (
+            "xml",
+            "output { renderer = new xml.Renderer {} }",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<root>\n  <pub>1</pub>\n</root>",
+        ),
+        (
+            "toMap",
+            "output { text = \"\\(module.toMap().length) \\(module.toMap().containsKey(\"secret\"))\" }",
+            "1 false",
+        ),
+    ];
+    for (tag, output, expected) in cases {
+        let main =
+            format!("amends \"base.pkl\"\nimport \"pkl:xml\"\nsecret = \"LEAK\"\n{output}\n");
+        let text = eval_text_files(tag, &[("base.pkl", base), ("main.pkl", &main)]);
+        assert_eq!(text.trim_end(), expected, "{tag}");
+    }
 }

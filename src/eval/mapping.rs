@@ -713,6 +713,7 @@ pub(super) fn mapping_source() -> ObjectSource {
     ObjectSource {
         entries: Vec::new().into(),
         captured: SourceScope::default(),
+        hidden_members: Default::default(),
         body_members: HashSet::default(),
         is_open: true,
         is_abstract: false,
@@ -1597,6 +1598,7 @@ impl Evaluator {
                                     None => ObjectSource {
                                         entries: vec![].into(),
                                         captured: SourceScope::default(),
+                                        hidden_members: Default::default(),
                                         body_members: HashSet::default(),
                                         is_open: true,
                                         is_abstract: false,

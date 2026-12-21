@@ -1,0 +1,5 @@
+open module base
+open class A {
+  hidden s: String = "a"
+  v = 1
+}

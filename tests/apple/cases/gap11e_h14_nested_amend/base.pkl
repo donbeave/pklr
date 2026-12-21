@@ -1,0 +1,5 @@
+class Inner { hidden k: String = "x"; n = 1 }
+class Outer { inner: Inner = new {} }
+o: Outer = new {}
+lst: Listing<Inner> = new { new { k = "LEAK0" } }
+mp: Mapping<String, Inner> = new { ["a"] { k = "LEAK1" } }

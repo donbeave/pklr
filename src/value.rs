@@ -359,6 +359,10 @@ pub struct ObjectSource {
     /// Members declared by the object's own definition body, including ones an
     /// amendment has since replaced.
     pub(crate) body_members: HashSet<Arc<str>>,
+    /// Members the declaring class or module declares `hidden`, whether or not
+    /// they appear in the object's map. An amendment cannot make them render
+    /// (`(lib) { secret = ... }`), and a renderer skips them.
+    pub(crate) hidden_members: HashSet<Arc<str>>,
     /// Whether the class was declared `open` (allows adding new properties)
     pub(crate) is_open: bool,
     /// Whether the object is an `abstract` class, which can be extended but
@@ -514,6 +518,12 @@ impl ObjectSource {
         &self.captured.parts().type_arg_sites
     }
 
+    /// Whether the declaring class or module makes the member `key` hidden:
+    /// it is never rendered, however an amendment assigns it.
+    pub(crate) fn hides(&self, key: &str) -> bool {
+        self.hidden_members.contains(key)
+    }
+
     /// Whether this source only carries metadata (failed module members, an
     /// abstract module marker, or a bare Mapping tag), with no entries to
     /// rebuild the object from on amendment.
@@ -525,6 +535,7 @@ impl ObjectSource {
                 || self.is_abstract
                 || self.module_annotations.is_some()
                 || !self.deprecated.is_empty()
+                || self.is_module
                 || (matches!(self.kind, ObjectKind::Mapping)
                     && self.mapping_value_types.is_empty()))
             && self.entries.is_empty()
@@ -1377,7 +1388,9 @@ impl Value {
                     if unrenderable.is_some() {
                         break;
                     }
-                    if v.is_class_member(k, source.as_deref()) {
+                    if v.is_class_member(k, source.as_deref())
+                        || source.as_deref().is_some_and(|source| source.hides(k))
+                    {
                         continue;
                     }
                     obj.insert(
@@ -1489,7 +1502,9 @@ impl Value {
                     })
                 };
                 for (k, v) in map.iter() {
-                    if !keep_classes && v.is_class_member(k, source.as_deref()) {
+                    if !keep_classes && v.is_class_member(k, source.as_deref())
+                        || source.as_deref().is_some_and(|source| source.hides(k))
+                    {
                         continue;
                     }
                     if matches!(v, Value::Lambda(..)) && is_method(k) {
@@ -1539,7 +1554,9 @@ impl Value {
     /// out of the rendered object: a method (stored as a function) or a
     /// declared class.
     pub(crate) fn is_unrendered_member(&self, key: &str, container: Option<&ObjectSource>) -> bool {
-        matches!(self, Value::Lambda(..)) || self.is_class_member(key, container)
+        matches!(self, Value::Lambda(..))
+            || self.is_class_member(key, container)
+            || container.is_some_and(|container| container.hides(key))
     }
 
     /// This class as the member `name` of a module.
@@ -1842,6 +1859,7 @@ mod same_data_tests {
         let source = ObjectSource {
             entries: Vec::new().into(),
             captured: crate::eval::SourceScope::default(),
+            hidden_members: Default::default(),
             body_members: HashSet::default(),
             is_open: true,
             is_abstract: false,

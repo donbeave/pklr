@@ -48,6 +48,7 @@ pub(super) fn typed_object(type_name: &str, members: ObjectMap) -> Value {
     let source = ObjectSource {
         entries: Vec::new().into(),
         captured: SourceScope::default(),
+        hidden_members: Default::default(),
         body_members: HashSet::default(),
         is_open: false,
         is_abstract: false,

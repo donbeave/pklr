@@ -1,0 +1,4 @@
+import "lib.pkl"
+local o = (lib) { secret = "RB" }
+back = o.secret
+sum = o.pub

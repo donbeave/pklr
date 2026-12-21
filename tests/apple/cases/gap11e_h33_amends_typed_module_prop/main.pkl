@@ -1,0 +1,3 @@
+import "base.pkl"
+x: base = new { secret = "LEAK" }
+z: Mapping<String, base> = new { ["a"] { secret = "LEAK3" } }

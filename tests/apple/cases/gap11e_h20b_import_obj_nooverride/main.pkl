@@ -1,0 +1,3 @@
+import "lib.pkl"
+x = (lib) { pub = 2 }
+y = lib

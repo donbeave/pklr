@@ -1,0 +1,3 @@
+import "mid.pkl"
+x = mid
+y = (mid) { pub = 2 }

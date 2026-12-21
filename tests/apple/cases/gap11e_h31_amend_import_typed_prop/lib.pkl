@@ -1,0 +1,6 @@
+open module lib
+class C {
+  hidden token: String = "t"
+  name = "n"
+}
+c: C = new {}

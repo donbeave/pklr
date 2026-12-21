@@ -313,6 +313,7 @@ pub(super) fn parsed_object(map: ObjectMap, use_mapping: bool) -> Value {
     let source = ObjectSource {
         entries: Vec::new().into(),
         captured: super::SourceScope::default(),
+        hidden_members: Default::default(),
         body_members: Default::default(),
         is_open: true,
         is_abstract: false,

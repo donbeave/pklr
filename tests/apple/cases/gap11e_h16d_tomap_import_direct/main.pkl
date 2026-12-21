@@ -1,0 +1,3 @@
+import "lib.pkl"
+m = lib.toMap().keys.toList()
+d = lib.toDynamic().toMap().keys.toList()

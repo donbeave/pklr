@@ -1244,6 +1244,7 @@ fn module_object(
     let source = ObjectSource {
         entries: Vec::new().into(),
         captured: SourceScope::default(),
+        hidden_members: Default::default(),
         body_members: Default::default(),
         is_open: true,
         is_abstract: false,

@@ -1141,6 +1141,18 @@ pub(super) fn has_modifier(mods: &[Modifier], target: Modifier) -> bool {
 
 /// Whether a property with these modifiers is left out of the output: it is
 /// declared `hidden`, or the declaration it overrides is.
+/// Whether the class or module that `source` stands for declares the member
+/// `name` `hidden`: it is never rendered, however an amendment assigns it.
+pub(super) fn declares_hidden(source: &ObjectSource, name: &str) -> bool {
+    source.hides(name)
+        || source.entries.iter().any(|entry| {
+            matches!(entry, Entry::Property(prop)
+                if &*prop.name == name
+                    && is_hidden(&prop.modifiers)
+                    && !has_modifier(&prop.modifiers, Modifier::Local))
+        })
+}
+
 pub(super) fn is_hidden(mods: &[Modifier]) -> bool {
     mods.contains(&Modifier::Hidden) || mods.contains(&Modifier::InheritedHidden)
 }
@@ -1717,6 +1729,11 @@ pub(super) fn value_is_class_type(val: &Value, name: &str, scope: &Scope) -> Opt
     let Some(Value::Object(_, Some(expected_source))) = resolve_dotted(scope, expected_name) else {
         return None;
     };
+    // An imported module is a type, but its value tracks no class: a source it
+    // carries holds metadata only, as a value without one does.
+    if expected_source.is_module {
+        return None;
+    }
     let Some(expected_type_identity) = expected_source.type_identity.as_ref() else {
         // A name bound to an object that is no class (`module`, an imported
         // module) is not a type a `Dynamic` is an instance of.
@@ -2132,12 +2149,21 @@ pub(super) fn merge_values(base: Value, overlay: Value) -> Value {
     match (base, overlay) {
         (Value::Object(mut b, base_src), Value::Object(o, overlay_src)) => {
             let b_map = Arc::make_mut(&mut b);
+            let mut newly_hidden: Vec<Arc<str>> = Vec::new();
             let had_failed = [&base_src, &overlay_src].into_iter().any(|source| {
                 source
                     .as_ref()
                     .is_some_and(|source| source.poisoned_members.is_some())
             });
             for (k, v) in o.iter() {
+                // A member the base declares hidden stays hidden when an
+                // amendment assigns it: it is read, but never rendered.
+                if base_src
+                    .as_ref()
+                    .is_some_and(|source| !source.hides(k) && declares_hidden(source, k))
+                {
+                    newly_hidden.push(k.clone());
+                }
                 let storage_key = b_map
                     .get_key_value(k)
                     .map(|(key, _)| key.clone())
@@ -2175,6 +2201,14 @@ pub(super) fn merge_values(base: Value, overlay: Value) -> Value {
                 }
                 (Some(b), _) => Some(b),
                 (None, o) => o,
+            };
+            let src = match src {
+                Some(src) if !newly_hidden.is_empty() => {
+                    let mut src = Arc::unwrap_or_clone(src);
+                    src.hidden_members.extend(newly_hidden);
+                    Some(Arc::new(src))
+                }
+                src => src,
             };
             let src = match src {
                 Some(src) if had_failed => {

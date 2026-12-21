@@ -1,0 +1,3 @@
+open module base
+hidden cfg: Dynamic = new { a = 1 }
+pub = 1

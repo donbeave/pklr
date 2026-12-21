@@ -1,0 +1,3 @@
+extends "base.pkl"
+pub = 2
+output { value = module }

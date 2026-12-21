@@ -1,0 +1,5 @@
+class A {
+  hidden s: String = "a"
+  v = 1 
+}
+m: Mapping<String, A> = new { default { s = "LEAK" }; ["x"] {} }

@@ -262,6 +262,7 @@ mod tests {
             let source = crate::value::ObjectSource {
                 entries: Vec::new().into(),
                 captured: Default::default(),
+                hidden_members: Default::default(),
                 body_members: Default::default(),
                 is_open: true,
                 is_abstract: false,

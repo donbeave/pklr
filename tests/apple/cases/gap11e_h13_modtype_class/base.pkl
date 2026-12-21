@@ -1,0 +1,3 @@
+open module base
+class Cfg { hidden token: String = "t"; name: String = "n" }
+cfg: Cfg = new {}

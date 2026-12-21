@@ -1,0 +1,3 @@
+hidden secret: String = "LEAK"
+pub = 1
+output { value = module }

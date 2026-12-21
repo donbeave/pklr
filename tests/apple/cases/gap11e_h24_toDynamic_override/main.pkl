@@ -1,0 +1,6 @@
+class A {
+  hidden s: String = "a"
+  v = 1 
+}
+d = new A { s = "LEAK" }.toDynamic().toMap().keys.toList()
+m = new A { s = "LEAK" }.toMap().keys.toList()

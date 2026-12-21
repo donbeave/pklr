@@ -1215,7 +1215,9 @@ pub(super) fn check_instantiable(
                 // Module metadata is carried on a source without entries,
                 // whereas an ordinary object has its declaration body here.
                 && !(source.entries.is_empty()
-                    && (source.poisoned_members.is_some() || !source.deprecated.is_empty())) =>
+                    && (source.poisoned_members.is_some()
+                            || !source.deprecated.is_empty()
+                            || source.is_module)) =>
         {
             Err(Error::Eval(format!(
                 "Expected `{type_name}` to be a type, but it is not."

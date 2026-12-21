@@ -1,0 +1,6 @@
+class A {
+  hidden s: String = "a"
+  v = 1 
+}
+x: A = new { s = "LEAK" }
+y = new A { s = "LEAK2" }

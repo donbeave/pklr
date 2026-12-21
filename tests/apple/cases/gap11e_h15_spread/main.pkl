@@ -1,0 +1,6 @@
+class A {
+  hidden s: String = "a"
+  v = 1 
+}
+d = new Dynamic { s = "LEAK" }
+o1 = new A { ...d }

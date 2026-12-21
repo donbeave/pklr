@@ -1,0 +1,9 @@
+class A {
+  hidden s: String = "a"
+  v = 1
+}
+local o = new A { s = "LEAK" }
+j = new JsonRenderer {}.renderDocument(o)
+y = new YamlRenderer {}.renderDocument(o)
+p = new PcfRenderer {}.renderDocument(o)
+pr = new PropertiesRenderer {}.renderDocument(o)

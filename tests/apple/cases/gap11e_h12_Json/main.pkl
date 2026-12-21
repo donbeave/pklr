@@ -1,0 +1,3 @@
+amends "base.pkl"
+secret = "LEAK"
+output { renderer = new JsonRenderer {} }

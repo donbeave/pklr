@@ -1,0 +1,3 @@
+open module base
+hidden secret: String = "base"
+pub = 1

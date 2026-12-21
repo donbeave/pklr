@@ -1322,12 +1322,14 @@ fn dynamic_elements_method(
 fn without_class_members(map: &Arc<ObjectMap>, source: Option<&ObjectSource>) -> Arc<ObjectMap> {
     let marked =
         |value: &Value| matches!(value, Value::Object(_, Some(s)) if s.declared_as.is_some());
-    if !map.values().any(marked) {
+    if !map.values().any(marked) && source.is_none_or(|source| source.hidden_members.is_empty()) {
         return map.clone();
     }
     Arc::new(
         map.iter()
-            .filter(|(key, value)| !value.is_class_member(key, source))
+            .filter(|(key, value)| {
+                !value.is_class_member(key, source) && !source.is_some_and(|s| s.hides(key))
+            })
             .map(|(key, value)| (key.clone(), value.clone().into_entry_value()))
             .collect(),
     )

@@ -1,0 +1,2 @@
+hidden secret: String = "LEAK"
+pub = 1
