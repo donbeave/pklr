@@ -333,9 +333,7 @@ impl Evaluator {
             // If we're inside a method call context (scope has `this` as an Object),
             // layer the instance's properties so local functions see overridden values
             if let Some(this @ Value::Object(this_map, _)) = scope.get("this") {
-                for (k, v) in this_map.iter() {
-                    call_scope.set(k, v.clone());
-                }
+                call_scope.layer_members(this_map);
                 rebind_module_this(&mut call_scope, this, &captured);
             }
             // After the layering above, so a member of `this` named like the

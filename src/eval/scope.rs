@@ -285,6 +285,22 @@ impl Scope {
         call
     }
 
+    /// Bind every member of `members` in a level of their own over this one,
+    /// and open a fresh level above it for what is bound next. The map is
+    /// shared rather than copied into the level, so the cost does not grow
+    /// with the number of members, and a later binding of the same name
+    /// shadows the member as it replaced it before.
+    pub(super) fn layer_members(&mut self, members: &Arc<ScopeMap>) {
+        if self.vars.is_empty() {
+            self.vars = Arc::clone(members);
+        } else {
+            let mut layer = self.child();
+            layer.vars = Arc::clone(members);
+            *self = layer;
+        }
+        *self = self.child();
+    }
+
     /// Record in `captured`, the bindings a function captures from this scope,
     /// which module each captured import is, so a type check in the function
     /// body (`x is base.Int`) resolves the import as it does outside.
