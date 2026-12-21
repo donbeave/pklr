@@ -1,0 +1,4 @@
+local m = new Mapping { ["a"] = 1; ["b"] = 2 }
+r1 = m.toMap().filter((k, v) -> v > 1)
+r2 = m.toMap().mapValues((k, v) -> v + 1)
+r3 = Map("x", 1).toMapping().toMap().filter((k, v) -> true)

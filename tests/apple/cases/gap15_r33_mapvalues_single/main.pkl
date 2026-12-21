@@ -1,0 +1,4 @@
+hidden secret: String = "TOPSECRET"
+pub = 1
+a = (module) { secret = "LEAKED" }
+r_mapval = a.mapValues((k, v) -> v)

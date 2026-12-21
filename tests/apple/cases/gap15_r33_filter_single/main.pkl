@@ -1,0 +1,4 @@
+hidden secret: String = "TOPSECRET"
+pub = 1
+a = (module) { secret = "LEAKED" }
+r_filter = a.filter((k, v) -> true)

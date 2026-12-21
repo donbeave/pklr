@@ -1,0 +1,4 @@
+class C { hidden secret: String = "S"
+ pub: Int = 1 }
+local c = new C {}
+r = c.filter((k, v) -> true)

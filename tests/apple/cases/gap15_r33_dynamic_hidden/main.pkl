@@ -1,0 +1,2 @@
+local d = new Dynamic { secret = "S"; pub = 1 }
+r1 = d.filter((k, v) -> true)

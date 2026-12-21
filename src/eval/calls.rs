@@ -794,17 +794,22 @@ impl Evaluator {
                     None,
                 )))
             }
-            // `Map.toMapping()` is a `Mapping`, which can be amended.
-            (Value::Object(map, source), "toMapping") => Ok(Some(Value::Object(
-                reference_safe_members(map, source.as_deref()),
-                Some(Arc::new(super::mapping::mapping_source())),
-            ))),
-            (Value::Object(map, _), "mapValues") => {
+            // `Map.toMapping()` is a `Mapping`, which can be amended. Only a
+            // `Map` has it, and `mapValues` and `filter` below: a module, a
+            // class instance, a `Dynamic` and a `Mapping` have not. A
+            // `Reference` is read as an empty `Map`.
+            (Value::Object(map, source), "toMapping") if is_map_receiver(source.as_deref()) => {
+                Ok(Some(Value::Object(
+                    reference_safe_members(map, source.as_deref()),
+                    Some(Arc::new(super::mapping::mapping_source())),
+                )))
+            }
+            (Value::Object(map, source), "mapValues") if is_map_receiver(source.as_deref()) => {
                 let lambda = args
                     .first()
                     .ok_or_else(|| Error::Eval("mapValues requires a function".into()))?;
                 let mut result = ObjectMap::default();
-                for (k, v) in map.iter() {
+                for (k, v) in reference_safe_members(map, source.as_deref()).iter() {
                     let new_v =
                         self.invoke_lambda(lambda, &[Value::String(k.clone()), v.clone()], depth)?;
                     result.insert(k.clone(), new_v.into_entry_value());
@@ -825,12 +830,12 @@ impl Evaluator {
                 }
                 Ok(Some(Value::Bool(!wanted)))
             }
-            (Value::Object(map, _), "filter") => {
+            (Value::Object(map, source), "filter") if is_map_receiver(source.as_deref()) => {
                 let lambda = args
                     .first()
                     .ok_or_else(|| Error::Eval("filter requires a function".into()))?;
                 let mut result = ObjectMap::default();
-                for (k, v) in map.iter() {
+                for (k, v) in reference_safe_members(map, source.as_deref()).iter() {
                     let keep =
                         self.invoke_lambda(lambda, &[Value::String(k.clone()), v.clone()], depth)?;
                     if is_truthy(&keep) {
@@ -1342,6 +1347,12 @@ fn reference_safe_members(map: &Arc<ObjectMap>, source: Option<&ObjectSource>) -
         return Arc::default();
     }
     without_class_members(map, source)
+}
+
+/// Whether an object with this source stands for a `Map`: one with no source,
+/// or a `Reference`. A module, a class instance and a `Mapping` are not.
+fn is_map_receiver(source: Option<&ObjectSource>) -> bool {
+    source.is_none_or(|s| s.kind == ObjectKind::Reference)
 }
 
 /// Whether `expr` is `super.default`.

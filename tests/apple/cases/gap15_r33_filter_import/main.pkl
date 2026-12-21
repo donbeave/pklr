@@ -1,0 +1,3 @@
+import "lib.pkl"
+a = (lib.me) { secret = "LEAKED" }
+r3 = a.filter((k, v) -> true)

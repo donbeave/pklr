@@ -1755,29 +1755,23 @@ result = Dep.toMap().toMapping()
 }
 
 #[test]
-fn partial_import_treats_object_map_values_receiver_as_whole_import() {
+fn partial_import_rejects_map_methods_on_a_module_like_pkl() {
+    // A module is not a `Map`: Apple pkl has no `mapValues` or `filter` on it.
     let temp = TestTempDir::new("pklr_test_partial_import_map_values");
     let dir = temp.path();
-    std::fs::write(
-        dir.join("dep.pkl"),
-        r#"
-first = 1
-second = 2
-"#,
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join("main.pkl"),
-        r#"
-import "dep.pkl" as Dep
-result = Dep.mapValues((k, v) -> v + 1).toMapping()
-"#,
-    )
-    .unwrap();
-
-    let val = pklr::eval_to_json(&dir.join("main.pkl")).unwrap();
-    assert_eq!(val["result"]["first"], 2);
-    assert_eq!(val["result"]["second"], 3);
+    std::fs::write(dir.join("dep.pkl"), "first = 1\nsecond = 2\n").unwrap();
+    for call in [
+        "Dep.mapValues((k, v) -> v + 1)",
+        "Dep.filter((k, v) -> true)",
+        "Dep.toMapping()",
+    ] {
+        std::fs::write(
+            dir.join("main.pkl"),
+            format!("import \"dep.pkl\" as Dep\nresult = {call}\n"),
+        )
+        .unwrap();
+        assert!(pklr::eval_to_json(&dir.join("main.pkl")).is_err(), "{call}");
+    }
 }
 
 #[test]

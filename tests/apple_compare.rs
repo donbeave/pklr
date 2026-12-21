@@ -539,4 +539,13 @@ cases!(
     gap15_r32_via_mid,
     gap15_r32_me_untyped_ok,
     gap15_r32_me_new_member,
+    gap15_r33_class_instance,
+    gap15_r33_class_mapvalues,
+    gap15_r33_dynamic_hidden,
+    gap15_r33_filter_import,
+    gap15_r33_filter_single,
+    gap15_r33_mapping_ok,
+    gap15_r33_mapvalues_single,
+    gap15_r33_tomap_hidden,
+    gap15_r33_tomapping_module,
 );
