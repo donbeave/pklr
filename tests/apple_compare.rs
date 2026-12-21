@@ -579,4 +579,9 @@ cases!(
     gap15_r22_not_last,
     gap15_r22_plain,
     gap15_r22_direct,
+    gap15_r23_fn,
+    gap15_r23_class,
+    gap15_r23_swap,
+    gap15_r23_violation,
+    gap15_r23_violation1,
 );

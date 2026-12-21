@@ -1,0 +1,2 @@
+import "lib.pkl"
+class C2 { v: lib.T2 = 25 }

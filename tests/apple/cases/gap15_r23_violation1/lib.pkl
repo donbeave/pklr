@@ -1,0 +1,6 @@
+import "dep1.pkl"
+import "dep2.pkl"
+const lim1 = dep1.min
+const lim2 = dep2.min
+typealias T1 = Int(this > lim1)
+typealias T2 = Int(this > lim2)

@@ -1,0 +1,4 @@
+import "m1.pkl"
+import "m2.pkl"
+a = new m1.C1 { v = 12 }
+b = new m2.C2 { v = 22 }

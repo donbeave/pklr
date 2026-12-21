@@ -1,0 +1,2 @@
+import "lib.pkl"
+function check1(x: lib.T1) = x

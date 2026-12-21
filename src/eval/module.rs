@@ -2035,22 +2035,27 @@ impl Evaluator {
             self.scope_keys
                 .insert(namespace.clone(), path.to_path_buf());
         }
-        self.module_scopes.insert(
-            path.to_path_buf(),
-            ModuleScopeSnapshot {
-                values: Arc::new(own_scope.flatten()),
-                type_aliases: Arc::new(type_aliases),
-                alias_definers,
-                exported_types,
-                local_names,
-                locals,
-                module_identities: own_scope.flatten_module_identities(),
-                late_properties: effective_late_properties.into_values().collect(),
-                typed_properties,
-                overridden_properties,
-                annotations: module_annotations.clone(),
-            },
-        );
+        let mut snapshot = ModuleScopeSnapshot {
+            values: Arc::new(own_scope.flatten()),
+            type_aliases: Arc::new(type_aliases),
+            alias_definers,
+            exported_types,
+            local_names,
+            locals,
+            module_identities: own_scope.flatten_module_identities(),
+            late_properties: effective_late_properties.into_values().collect(),
+            typed_properties,
+            overridden_properties,
+            annotations: module_annotations.clone(),
+        };
+        // A narrowed import evaluates only the members it needs. Another one,
+        // of the same module, saved its own: keep what both evaluated.
+        if requested_output_fields.is_some()
+            && let Some(earlier) = self.module_scopes.get(path)
+        {
+            snapshot = snapshot.merged_over(earlier);
+        }
+        self.module_scopes.insert(path.to_path_buf(), snapshot);
         // An imported module whose failed property this output renders fails
         // the output, as rendering that property directly would.
         let module_map = Arc::new(out);

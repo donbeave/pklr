@@ -371,6 +371,66 @@ struct ModuleScopeSnapshot {
     annotations: Option<Arc<crate::value::ModuleAnnotations>>,
 }
 
+impl ModuleScopeSnapshot {
+    /// This snapshot together with `earlier`, the one a narrowed evaluation of
+    /// the same module saved before. Each narrowed import evaluates only the
+    /// members it needs, so the snapshots complete one another: a type alias
+    /// of one import reads a member another import did not need. Where both
+    /// hold a name, this snapshot's is the one kept.
+    fn merged_over(mut self, earlier: &Self) -> Self {
+        let mut values = (*earlier.values).clone();
+        for (name, value) in self.values.iter() {
+            let merged = values
+                .get(name)
+                .and_then(|base| mapping::merge_partial_module_values(base, value));
+            values.insert(name.clone(), merged.unwrap_or_else(|| value.clone()));
+        }
+        self.values = Arc::new(values);
+        let mut type_aliases = (*earlier.type_aliases).clone();
+        type_aliases.extend(
+            self.type_aliases
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone())),
+        );
+        self.type_aliases = Arc::new(type_aliases);
+        for (name, identity) in &earlier.module_identities {
+            self.module_identities
+                .entry(name.clone())
+                .or_insert_with(|| identity.clone());
+        }
+        for (name, definer) in &earlier.alias_definers {
+            self.alias_definers
+                .entry(name.clone())
+                .or_insert_with(|| definer.clone());
+        }
+        self.exported_types
+            .extend(earlier.exported_types.iter().cloned());
+        self.local_names.extend(earlier.local_names.iter().cloned());
+        for (name, binding) in &earlier.locals {
+            if !self.locals.iter().any(|(own, _)| own == name) {
+                self.locals.push((name.clone(), binding.clone()));
+            }
+        }
+        for property in &earlier.late_properties {
+            if !self
+                .late_properties
+                .iter()
+                .any(|own| own.name == property.name)
+            {
+                self.late_properties.push(Arc::clone(property));
+            }
+        }
+        self.typed_properties
+            .extend(earlier.typed_properties.iter().cloned());
+        self.overridden_properties
+            .extend(earlier.overridden_properties.iter().cloned());
+        if self.annotations.is_none() {
+            self.annotations.clone_from(&earlier.annotations);
+        }
+        self
+    }
+}
+
 #[cfg(feature = "native-io")]
 impl Default for Evaluator {
     fn default() -> Self {

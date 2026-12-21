@@ -1,0 +1,4 @@
+import "m1.pkl"
+import "m2.pkl"
+a = m1.check1(15)
+b = m2.check2(25)
