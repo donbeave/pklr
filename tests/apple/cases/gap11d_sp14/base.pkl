@@ -1,0 +1,2 @@
+hidden x: Duration(value > 0, unit == "s", isPositive, isBetween(0.s, 1.h)) = 1.s
+res = 1

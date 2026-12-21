@@ -1,0 +1,2 @@
+hidden x: Pair<String, Int>(first == "a", second > 0, key == "a", value > 0)? = null
+res = 1

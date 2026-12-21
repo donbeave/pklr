@@ -1,0 +1,2 @@
+class A { hidden s: String = "a"; x = 1 }
+inner: A = new { x = 2 }

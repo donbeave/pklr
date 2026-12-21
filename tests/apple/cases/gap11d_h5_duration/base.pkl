@@ -1,0 +1,2 @@
+hidden x: Duration(value > 0, unit == "s") = 1.s
+res = 1

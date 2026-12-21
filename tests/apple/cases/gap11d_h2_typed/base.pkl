@@ -1,0 +1,2 @@
+hidden token: String(length > 3) = "abcd"
+x = 1

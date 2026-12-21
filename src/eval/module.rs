@@ -1086,7 +1086,21 @@ impl Evaluator {
                     module.amends.is_some(),
                 )
             });
-        let body = typed_body.as_ref().unwrap_or(&module.body);
+        let hidden_body = (module.amends.is_some() || module.extends.is_some())
+            .then(|| {
+                inherit_hidden(typed_body.as_ref().unwrap_or(&module.body), |name| {
+                    late_inherited_properties.iter().any(|parent| {
+                        &*parent.name == name
+                            && has_modifier(&parent.modifiers, Modifier::Hidden)
+                            && !has_modifier(&parent.modifiers, Modifier::Local)
+                    })
+                })
+            })
+            .flatten();
+        let body = hidden_body
+            .as_ref()
+            .or(typed_body.as_ref())
+            .unwrap_or(&module.body);
         // These annotations were reconstructed from the amended module, not
         // written in this body. They guide `new` and body evaluation above.
         // A failed check remains attached to its member rather than eagerly

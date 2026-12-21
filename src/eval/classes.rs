@@ -106,6 +106,18 @@ impl Evaluator {
             _ => None,
         };
         let body = typed_body.as_ref().unwrap_or(body);
+        let hidden_body = match &parent_val {
+            Some(Value::Object(_, Some(parent))) => inherit_hidden(body, |name| {
+                parent.entries.iter().any(|inherited| {
+                    matches!(inherited, Entry::Property(p)
+                        if &*p.name == name
+                            && has_modifier(&p.modifiers, Modifier::Hidden)
+                            && !has_modifier(&p.modifiers, Modifier::Local))
+                })
+            }),
+            _ => None,
+        };
+        let body = hidden_body.as_ref().unwrap_or(body);
         // A `local` member never overrides: the parent's member of that name
         // stays, and the parent's expressions keep reading it.
         let body_reads: HashSet<Name> = body
@@ -979,6 +991,37 @@ pub(super) const CLOSED_STDLIB_CLASSES: &[&str] = &["Dynamic", "Listing", "Mappi
 
 /// A property a subclass redeclares must keep its parent's `const` and `fixed`
 /// modifiers, and may not add them.
+/// `body` with the `hidden` modifier on each property that a base declared
+/// hidden (`hides`), or `None` when none needs it. A module or class that
+/// assigns such a property cannot repeat the modifier, but it stays out of
+/// the output.
+pub(super) fn inherit_hidden(body: &Body, hides: impl Fn(&str) -> bool) -> Option<Body> {
+    let unhides = |entry: &Entry| match entry {
+        Entry::Property(prop) => {
+            !has_modifier(&prop.modifiers, Modifier::Local)
+                && !has_modifier(&prop.modifiers, Modifier::Hidden)
+                && hides(&prop.name)
+        }
+        _ => false,
+    };
+    if !body.iter().any(unhides) {
+        return None;
+    }
+    Some(
+        body.iter()
+            .map(|entry| match entry {
+                Entry::Property(prop) if unhides(entry) => {
+                    let mut prop = (**prop).clone();
+                    prop.modifiers.push(Modifier::Hidden);
+                    Entry::Property(Arc::new(prop))
+                }
+                _ => entry.clone(),
+            })
+            .collect::<Vec<_>>()
+            .into(),
+    )
+}
+
 fn check_override_modifiers(body: &[Entry], parent: &ObjectSource) -> Result<()> {
     for entry in body {
         let Entry::Property(prop) = entry else {

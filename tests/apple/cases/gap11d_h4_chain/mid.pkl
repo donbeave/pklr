@@ -1,0 +1,3 @@
+module mid
+amends "base.pkl"
+secret = "m"

@@ -1,0 +1,2 @@
+hidden cfg: Dynamic = new { a = 1 }
+x = 1

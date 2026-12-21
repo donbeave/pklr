@@ -1,0 +1,2 @@
+hidden x: DataSize(value > 0, isPositive, isDecimalUnit || isBinaryUnit) = 1.mb
+res = 1
