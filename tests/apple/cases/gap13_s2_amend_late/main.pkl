@@ -1,0 +1,5 @@
+import "lib.pkl"
+x = (lib) { a = 5; c = 9 }
+y: lib = new { a = 2 }
+local o: lib = new { a = 7; c = 8 }
+z = (o) { a = 3 }

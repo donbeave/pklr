@@ -1,0 +1,3 @@
+import "lib.pkl"
+local o: lib = new { pub = 2 }
+x = (o) { secret = "LEAK" }

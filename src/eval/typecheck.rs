@@ -1840,9 +1840,10 @@ impl Evaluator {
 }
 
 impl Evaluator {
-    /// A `local` member's value: its expression, which a `Mixin` annotation
-    /// types, evaluated in `scope` and checked against its annotation. The
-    /// check runs when the local is read, so a mismatch poisons it.
+    /// A `local` member's value: its expression, whose untyped `new` its
+    /// annotation types, evaluated in `scope` and checked against its
+    /// annotation. The check runs when the local is read, so a mismatch
+    /// poisons it.
     pub(super) fn eval_local_value(
         &mut self,
         prop: &Property,
@@ -1850,11 +1851,11 @@ impl Evaluator {
         scope: &Scope,
         depth: usize,
     ) -> Result<Value> {
-        let mixin = prop
+        let inferred = prop
             .type_ann
             .as_ref()
-            .and_then(|ty| crate::parser::mixin_typed_new(expr, ty));
-        let value = self.eval_expr(mixin.as_ref().unwrap_or(expr), scope, depth)?;
+            .and_then(|ty| super::types::declared_result_new(expr, ty));
+        let value = self.eval_expr(inferred.as_ref().unwrap_or(expr), scope, depth)?;
         match &prop.type_ann {
             Some(ty) => self.check_local_value(value, ty, scope, depth),
             None => Ok(value),
