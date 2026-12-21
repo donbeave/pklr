@@ -350,7 +350,7 @@ impl Evaluator {
             }
             // Bind arguments to parameters
             let evaled_args = self.eval_call_args(
-                || Some((&params[..], &*body, &*captured)),
+                || Some((&params[..], &*body, &captured)),
                 args,
                 scope,
                 depth,
@@ -797,7 +797,11 @@ impl Evaluator {
                 }
                 Ok(Some(default))
             }
-            (Value::Object(map, _), "containsKey") => {
+            // Only a `Map` and a `Mapping` have keys to look up.
+            (Value::Object(map, source), "containsKey")
+                if is_map_receiver(source.as_deref())
+                    || source.as_ref().is_some_and(|s| s.kind == ObjectKind::Mapping) =>
+            {
                 let key = args.first().and_then(|v| v.as_str()).unwrap_or("");
                 Ok(Some(Value::Bool(map.contains_key(key))))
             }
@@ -910,7 +914,12 @@ impl Evaluator {
             {
                 Ok(Some(Value::Int(source.elements.len() as i64)))
             }
-            (Value::Object(..), "toList") => Ok(Some(obj.clone())),
+            // A module is `Typed`, which has no `toList()`.
+            (Value::Object(_, source), "toList")
+                if !source.as_ref().is_some_and(|source| source.is_module) =>
+            {
+                Ok(Some(obj.clone()))
+            }
             // `Dynamic` and `Mapping` have no `toDynamic()`; it is a method of
             // `Typed` (class instances, modules) and `Map`.
             (Value::Object(_, Some(source)), "toDynamic")
@@ -1368,6 +1377,9 @@ fn reference_safe_members(map: &Arc<ObjectMap>, source: Option<&ObjectSource>) -
 
 /// Whether an object with this source stands for a `Map`: one with no source,
 /// or a `Reference`. A module, a class instance and a `Mapping` are not.
+/// Whether an object is a `Map`: one with no source, or a `Reference`, read
+/// as an empty `Map`. Every module, class instance, `Dynamic` and `Mapping`
+/// has a source that says what it is.
 fn is_map_receiver(source: Option<&ObjectSource>) -> bool {
     source.is_none_or(|s| s.kind == ObjectKind::Reference)
 }
@@ -1487,7 +1499,7 @@ fn member_signature<'a>(obj: &'a Value, method: &str) -> Option<Signature<'a>> {
     match obj {
         Value::Object(map, _) => match map.get(method) {
             Some(Value::Lambda(params, body, captured)) => {
-                Some((&params[..], &**body, &**captured))
+                Some((&params[..], &**body, captured))
             }
             _ => None,
         },
@@ -1496,7 +1508,7 @@ fn member_signature<'a>(obj: &'a Value, method: &str) -> Option<Signature<'a>> {
 }
 
 /// A function's parameter names, body and captured scope.
-type Signature<'a> = (&'a [String], &'a Expr, &'a ScopeMap);
+type Signature<'a> = (&'a [String], &'a Expr, &'a Arc<ScopeMap>);
 
 /// Whether `expr` is an untyped `new { ... }`, or chooses between some, for
 /// which the declared type of the parameter is the only thing to say what to
@@ -1507,74 +1519,6 @@ fn is_untyped_new(expr: &Expr) -> bool {
         Expr::If(_, then_expr, else_expr) => is_untyped_new(then_expr) || is_untyped_new(else_expr),
         _ => false,
     }
-}
-
-/// The scope an untyped `new` passed to a parameter of type `ty` is built in:
-/// the caller's, with each class name of `ty` that the callee's captured scope
-/// reads differently bound as the callee reads it. The argument's own members
-/// are evaluated in this scope too, so such a name is bound only when `arg`
-/// does not mention it. `None` when `ty` has a name this cannot bind (a
-/// qualified one, or `unknown`), or a name `arg` itself uses.
-fn scope_for_expected_type(
-    ty: &parser::TypeExpr,
-    arg: &Expr,
-    scope: &Scope,
-    captured: &ScopeMap,
-) -> Option<Scope> {
-    /// The module a class binding is from, `None` for any other binding.
-    fn identity(value: Option<&Value>) -> Option<&str> {
-        match value {
-            Some(Value::Object(_, Some(source))) => source.type_identity.as_deref(),
-            _ => None,
-        }
-    }
-    /// Every class name `ty` mentions; `false` for one that is not a plain
-    /// name. `unknown` and `nothing` name no class to build, and a qualified
-    /// or quoted name is read as it is written, which this does not follow.
-    fn collect(ty: &parser::TypeExpr, found: &mut Vec<String>) -> bool {
-        use parser::TypeExpr;
-        let mut plain = |name: &str| {
-            let name = name.trim_start_matches('*');
-            let plain = !name.contains(['.', '<', '?']) && !matches!(name, "unknown" | "nothing");
-            if plain {
-                found.push(name.to_string());
-            }
-            plain
-        };
-        match ty {
-            TypeExpr::Named(name) => plain(name),
-            // A constraint stores the type it constrains as a name.
-            TypeExpr::Constrained(name, _, parser::BaseForm::Text) => {
-                match parser::parse_type_name(name.trim_start_matches('*')) {
-                    Ok(base) => collect(&base, found),
-                    Err(_) => false,
-                }
-            }
-            TypeExpr::Constrained(..) => false,
-            TypeExpr::Generic(name, args) => {
-                plain(name) && args.iter().all(|arg| collect(arg, found))
-            }
-            TypeExpr::Nullable(inner) => collect(inner, found),
-            TypeExpr::Union(types) => types.iter().all(|ty| collect(ty, found)),
-        }
-    }
-    let mut found = Vec::new();
-    if !collect(ty, &mut found) {
-        return None;
-    }
-    let mut built = scope.clone();
-    for name in found {
-        let (here, there) = (scope.get(&name), captured.get(name.as_str()));
-        if identity(here) == identity(there) {
-            continue;
-        }
-        let there = there?;
-        if super::analysis::expr_mentions(arg, name.as_str()) {
-            return None;
-        }
-        built.set(&name, there.clone());
-    }
-    Some(built)
 }
 
 impl Evaluator {
@@ -1598,6 +1542,8 @@ impl Evaluator {
         } else {
             None
         };
+        // The parameter types resolve where the callee is declared.
+        let mut callee_scope = None;
         for (index, arg) in args.iter().enumerate() {
             let expected = declared.as_ref().and_then(|(params, types, captured)| {
                 let name = params.get(index)?;
@@ -1605,11 +1551,13 @@ impl Evaluator {
                 if !is_untyped_new(arg) {
                     return None;
                 }
-                Some((*ty, scope_for_expected_type(ty, arg, scope, captured)?))
+                Some((*ty, captured))
             });
             evaled.push(match expected {
-                Some((ty, type_scope)) => {
-                    self.eval_expecting(arg, ty, scope, &type_scope, depth + 1)?
+                Some((ty, captured)) => {
+                    let type_scope =
+                        callee_scope.get_or_insert_with(|| Scope::for_call(captured));
+                    self.eval_expecting(arg, ty, scope, &type_scope.clone(), depth + 1)?
                 }
                 None => self.eval_expr(arg, scope, depth + 1)?,
             });
@@ -1618,8 +1566,8 @@ impl Evaluator {
     }
 
     /// `arg`, an untyped `new` (see [`is_untyped_new`]), built as a `new` of
-    /// `ty`, in `type_scope`; of the branch an `if` chooses, which is built the
-    /// same way. The condition of the `if` is read in `scope`, the caller's.
+    /// `ty` read in `type_scope`, with its members read in `scope`; of the
+    /// branch an `if` chooses, which is built the same way.
     fn eval_expecting(
         &mut self,
         arg: &Expr,
@@ -1630,8 +1578,8 @@ impl Evaluator {
     ) -> Result<Value> {
         match arg {
             Expr::New(None, entries, params) if params.is_empty() => self.eval_expr(
-                &Expr::InferredNew(ty.clone(), Arc::clone(entries)),
-                type_scope,
+                &super::types::new_of_type(ty, Arc::clone(entries), type_scope),
+                scope,
                 depth + 1,
             ),
             Expr::If(cond, then_expr, else_expr) => {

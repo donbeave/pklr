@@ -1593,7 +1593,13 @@ pub(super) fn scope_for_object_entry(
             .owners
             .get(entry_index)
             .map_or(&none, Rc::as_ref);
-        return entry_owners.bindings(Arc::as_ptr(captured) as usize, &lexical, object, owned);
+        return entry_owners.bindings(
+            Arc::as_ptr(captured) as usize,
+            &lexical,
+            object,
+            owned,
+            false,
+        );
     }
     match own_body {
         Some((definition, owned)) => entry_owners.bindings(
@@ -1601,6 +1607,7 @@ pub(super) fn scope_for_object_entry(
             definition,
             object,
             owned,
+            true,
         ),
         None => object.clone(),
     }
@@ -1645,6 +1652,7 @@ impl EntryOwners {
         lexical: &Scope,
         object: &Scope,
         owned: &HashSet<Name>,
+        own_body: bool,
     ) -> Scope {
         let mut cache = self.bindings.borrow_mut();
         let cached = cache.entry(key).or_insert_with(|| {
@@ -1663,7 +1671,7 @@ impl EntryOwners {
                 seen: Vec::new(),
             }
         });
-        update_object_bindings(cached, lexical, object, owned);
+        update_object_bindings(cached, lexical, object, owned, own_body);
         cached.scope.clone()
     }
 
@@ -1794,6 +1802,9 @@ fn update_object_bindings(
     lexical: &Scope,
     object: &Scope,
     owned: &HashSet<Name>,
+    // Whether the entries are the object's own body, which reads the
+    // object's `module` (see `eval_open_body`).
+    own_body: bool,
 ) {
     let ObjectBindings {
         scope,
@@ -1833,9 +1844,10 @@ fn update_object_bindings(
             }
             continue;
         }
-        // `super` belongs to the body that declared the entry. A later
-        // amendment must not replace an inherited entry's parent binding.
-        if &**name == "super" || hidden.contains(&**name) {
+        // `super` and `module` belong to the body that declared the entry. A
+        // later amendment must not replace an inherited entry's parent or
+        // module binding.
+        if &**name == "super" || (!own_body && &**name == "module") || hidden.contains(&**name) {
             seen.push((name.clone(), None));
             continue;
         }

@@ -1,0 +1,6 @@
+x: Int = 1
+local res1: module = module
+local res2: module = (this) { x = 2 }
+local res3: List<module> = List(module, (module) { x = 3 })
+res4: module? = null
+ok = res2.x == 2 && res3[1].x == 3 && res1.x == 1

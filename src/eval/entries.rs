@@ -690,7 +690,15 @@ impl Evaluator {
             // The receiver lacks its failed members; reading one raises.
             child_scope.set_this_failures(receiver_failures(scope, members));
         }
-        let this_aliases = Vec::<Name>::new();
+        // A member a module declares reads `module` as the instance it is
+        // a member of: in a body that amends the module, the receiver, as
+        // `this`. Entries written elsewhere keep the `module` they were
+        // written under (see `update_object_bindings`).
+        let this_aliases = if inherited_source.is_some_and(|source| source.is_module) {
+            vec![name_of("module")]
+        } else {
+            Vec::<Name>::new()
+        };
         // With `pkl:ref` in use, `this` of an instance body keeps the class it
         // is an instance of, so a Reference to it is a Reference to that type.
         let this_source = (self.refs.active
@@ -2851,10 +2859,11 @@ pub(super) fn bind_outer(
     // nested objects from holding a reference to the parent's property map,
     // which would otherwise force a full copy on every parent insert.
     outer_map.shift_remove("this");
-    // The saved import identities of a function are no member of `outer`.
-    if outer_map.contains_key(CAPTURED_IDENTITIES) {
-        outer_map.shift_remove(CAPTURED_IDENTITIES);
-    }
+    // The evaluator's own bindings (saved import identities, the module's
+    // class, method markers) are no member of `outer`.
+    outer_map.retain(|name, _| {
+        !name.starts_with('\0') || crate::eval::render::is_entry_key(name)
+    });
     for name in unused_this_aliases {
         outer_map.shift_remove(&**name);
     }

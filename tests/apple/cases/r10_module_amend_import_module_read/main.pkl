@@ -1,0 +1,4 @@
+import "lib2.pkl"
+x = 7
+r = (lib2) { x = 2; w = module.x }
+s = (r) { x = 3 }

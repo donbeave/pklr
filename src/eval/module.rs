@@ -541,6 +541,15 @@ impl Evaluator {
             .map(Path::to_path_buf)
     }
 
+    /// The scope the module that declares the inherited property `name` with
+    /// a type resolves that type's names in, `None` when no module `path`
+    /// amends or extends declares it or its scope is not saved yet.
+    fn declared_type_site(&mut self, path: &Path, name: &str) -> Option<Scope> {
+        let declarer = self.declaring_module(path, name)?;
+        let identity = self.module_type_namespace(&declarer);
+        self.saved_type_scope(&declarer, &identity)
+    }
+
     /// The type the module that declares the inherited property `name` gave it,
     /// as written there: the copy an amending module inherits has the reads of
     /// the members that module redeclares `local` bound for evaluation in its
@@ -895,15 +904,15 @@ impl Evaluator {
         module: &Module,
         path: &Path,
         late_inherited: &mut [Arc<Property>],
-    ) -> Vec<(Name, LocalBinding)> {
+    ) {
         if late_inherited.is_empty() {
-            return Vec::new();
+            return;
         }
         let Some(base_path) = self.parent_module_key(module, path) else {
-            return Vec::new();
+            return;
         };
         let Some(base) = self.module_scopes.get(&base_path) else {
-            return Vec::new();
+            return;
         };
         let mut shadowed: Vec<(Name, LocalBinding)> = Vec::new();
         for entry in module.body.iter() {
@@ -964,7 +973,6 @@ impl Evaluator {
                 *prop = wrapped;
             }
         }
-        shadowed
     }
 
     /// The member view a derived module exposes through `super`.
@@ -1015,6 +1023,7 @@ impl Evaluator {
         self.open_modules.push(OpenModule {
             path: path.to_path_buf(),
             declarations: None,
+            locals: Vec::new(),
         });
         let result = self.eval_open_module(module, path, depth, inherited_scope, requested_fields);
         self.open_modules.pop();
@@ -1184,8 +1193,19 @@ impl Evaluator {
             mut super_members,
             super_name,
         } = base;
-        let inherited_names =
-            self.shadow_inherited_locals(module, path, &mut late_inherited_properties);
+        self.shadow_inherited_locals(module, path, &mut late_inherited_properties);
+        // The scope each inherited typed property's type was declared in.
+        let type_sites: HashMap<Name, Scope> = late_inherited_properties
+            .iter()
+            .filter(|prop| prop.type_ann.is_some())
+            .map(|prop| prop.name.clone())
+            .collect::<Vec<_>>()
+            .into_iter()
+            .filter_map(|name| {
+                let site = self.declared_type_site(path, &name)?;
+                Some((name, site))
+            })
+            .collect();
 
         if (module.amends.is_some() || module.extends.is_some()) && super_members.is_none() {
             super_members = Some(base_obj.clone());
@@ -1315,8 +1335,14 @@ impl Evaluator {
         // these declarations while the module is open.
         {
             let mut declared: IndexMap<Name, Entry> = IndexMap::new();
+            let mut locals = Vec::new();
             for prop in declarations.clone() {
-                if !prop.is_method && !has_modifier(&prop.modifiers, Modifier::Local) {
+                if !prop.is_method && has_modifier(&prop.modifiers, Modifier::Local) {
+                    locals.push(prop.name.clone());
+                }
+                // Its methods are declared too: one may come after the
+                // member that amends the module.
+                if prop.is_method || !has_modifier(&prop.modifiers, Modifier::Local) {
                     let prop = Arc::new(prop.clone());
                     declared.shift_remove(&prop.name);
                     declared.insert(prop.name.clone(), Entry::Property(prop));
@@ -1324,8 +1350,15 @@ impl Evaluator {
             }
             if let Some(open) = self.open_modules.last_mut() {
                 open.declarations = Some(Arc::new(declared.into_values().collect()));
+                open.locals = locals;
             }
-            let mut source = Arc::unwrap_or_clone(module_source(None, Some(Arc::from(path))));
+            // It is an instance of the module's class, as the finished
+            // module is.
+            let mut source = match self.module_with_class(&Arc::default(), &scope) {
+                Value::Object(_, Some(source)) => Arc::unwrap_or_clone(source),
+                _ => Arc::unwrap_or_clone(module_source(None, None)),
+            };
+            source.module_path = Some(Arc::from(path));
             source.hidden_members = hidden_members.clone();
             scope.set(
                 MODULE_HIDDEN,
@@ -1393,9 +1426,11 @@ impl Evaluator {
             };
             // A type alias named like an inherited property replaces that
             // member, so rendering the module renders the alias, which Pkl
-            // rejects.
+            // rejects. An inherited class or method is no rendered member.
             if let Entry::TypeAlias(name, ..) = entry
-                && out.contains_key(name.as_str())
+                && out
+                    .get(name.as_str())
+                    .is_some_and(|value| !value.is_unrendered_member(name, None))
             {
                 let module_name = path.file_stem().and_then(|stem| stem.to_str());
                 let message = format!(
@@ -1571,7 +1606,7 @@ impl Evaluator {
                 };
                 let inherited = reused.as_ref().unwrap_or(inherited);
                 let composed =
-                    compose_amended_object(inherited, prop, None, &inherited_names, &scope);
+                    compose_amended_object(inherited, prop, None, type_sites.get(&prop.name), &scope);
                 composed.value.is_some().then_some(composed)
             })
             .collect();
@@ -1897,7 +1932,9 @@ impl Evaluator {
                 None => prop,
             };
             let prop = match effective_late_properties.get(&prop.name) {
-                Some(base) => compose_amended_object(base, prop, locals, &inherited_names, &scope),
+                Some(base) => {
+                    compose_amended_object(base, prop, locals, type_sites.get(&prop.name), &scope)
+                }
                 None => match (&prop.value, locals) {
                     (Some(value), Some(_)) => Arc::new(Property {
                         value: Some(with_template_locals(locals, prop, value.clone())),
@@ -1960,19 +1997,9 @@ impl Evaluator {
         // whole when it is amended (`whole_module`).
         let partial = depth > 0
             && (requested_output_fields.is_some() || self.inherits_unfinished_module(path));
-        let source = if module_entries.is_empty()
-            && !partial
-            && deprecated.is_empty()
-            && poisoned_members.is_empty()
-            && !is_abstract
-            && module_annotations.is_none()
-            && hidden_members.is_empty()
-            // An imported module keeps its classes as members, which only a
-            // module's source tells from a property when it is amended.
-            && (depth == 0 || class_names.is_empty())
-        {
-            None
-        } else {
+        // A module value always has a source: it says the value is a
+        // module, which an object without one (a `Map`) is not.
+        let source = {
             Some(Arc::new(ObjectSource {
                 entries: module_entries.into(),
                 captured: SourceScope::lazy(&own_scope, Vec::new(), Vec::new()),

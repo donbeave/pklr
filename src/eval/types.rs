@@ -3008,6 +3008,19 @@ pub(super) fn is_listing_chain(ty: &crate::parser::TypeExpr, scope: &Scope) -> b
     true
 }
 
+/// The expression that builds a `new` of the type `ty` with the members `body`,
+/// with `ty` read in `declaring`, the scope that declares it, and `body` read
+/// where the expression is evaluated. This is the one way a declared type is
+/// built away from where it was written: a name the evaluating scope binds,
+/// a `local` or an alias, never changes the class.
+pub(super) fn new_of_type(
+    ty: &crate::parser::TypeExpr,
+    body: crate::parser::Body,
+    declaring: &Scope,
+) -> Expr {
+    typed_member(ty, body, declaring, true)
+}
+
 /// The expression for the untyped `new` member of declared type `member_ty`.
 /// With `declared` set, `scope` is where the type was declared: the class it
 /// names is resolved there and bound by value (under a key made from the class

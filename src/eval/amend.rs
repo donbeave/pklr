@@ -1466,7 +1466,7 @@ impl Evaluator {
         if let Value::Object(_, Some(source)) = &base
             && let Some(path) = &source.module_path
         {
-            let Some(declarations) = self.open_module_declarations(path) else {
+            let Some((declarations, locals)) = self.open_module_declarations(path) else {
                 let whole = self.whole_module(base, depth + 1)?;
                 return self.eval_value_amendment(whole, overlay_entries, scope, depth);
             };
@@ -1482,10 +1482,22 @@ impl Evaluator {
             }
             let mut rebuilt = (**source).clone();
             rebuilt.entries = declarations;
-            // The scope was captured while its `module` was being replaced:
-            // there, `module` is the value amended.
+            // Its members read `module` as the amending object, which the
+            // body amending it binds.
             let mut captured = restore_scope(&capture_object_source_scope(source));
-            captured.set("module", base.clone());
+            // A `local` the module has not bound yet is being evaluated, or
+            // is still to be: a member that reads it is in a cycle, and
+            // fails when it is read, as in Pkl, which reads it lazily.
+            for name in locals {
+                if captured.get(&name).is_none() {
+                    let message = format!(
+                        "Circular reference: `{name}` is read while module `{}` is being evaluated.",
+                        path.display()
+                    );
+                    captured.set_name(name, Value::Failed(message.into()));
+                    self.failed_seen = true;
+                }
+            }
             rebuilt.captured = SourceScope::lazy(&captured, Vec::new(), Vec::new());
             rebuilt.module_path = None;
             // Its members so far are not the base: all come from what it declares.
@@ -2533,21 +2545,6 @@ pub(super) fn with_template_locals(
     }
 }
 
-/// Wrap `expr`, which builds the class `ty` names, so it reads the names of
-/// `bindings` as the module that declared the type did.
-fn with_type_names(bindings: &[(Name, LocalBinding)], ty: &TypeExpr, expr: Expr) -> Expr {
-    let kept: Vec<(Name, LocalBinding)> = bindings
-        .iter()
-        .filter(|(name, _)| super::analysis::type_mentions(ty, &**name))
-        .cloned()
-        .collect();
-    if kept.is_empty() {
-        expr
-    } else {
-        Expr::TemplateLocals(LocalBindings(Arc::new(kept)), Box::new(expr))
-    }
-}
-
 /// `prop` with the constraints of its declared type reading `locals`, the
 /// `local` members of its module that follow the amended members. A constraint
 /// is checked where the amendment is, which cannot see those members.
@@ -2751,17 +2748,19 @@ pub(super) fn rebuild_layers(expr: &Expr, blank: &dyn Fn(&Body) -> Body) -> Expr
 ///
 /// `locals` are the `local` members of the module declaring `prop`, which its
 /// body keeps reading even where an amending module declares the same names.
-/// `inherited_names` are the names this module declares again, with what its
-/// base meant by them: the class an inherited member is declared with is
-/// built as the base reads it. `scope` resolves the type aliases of the
-/// member's declared type.
+/// `type_site` is the scope of the module that declared the type of
+/// `inherited`, when that is not this module: the class the type names is the
+/// one it names there, whatever this module or a module between declares of
+/// that name. `scope` is this module's.
 pub(super) fn compose_amended_object(
     inherited: &Arc<Property>,
     prop: &Arc<Property>,
     locals: Option<&LocalBindings>,
-    inherited_names: &[(Name, LocalBinding)],
+    type_site: Option<&Scope>,
     scope: &Scope,
 ) -> Arc<Property> {
+    // A type the amending property declares itself resolves here.
+    let inherited_site = type_site.unwrap_or(scope);
     if let (None, Some(earlier), Some(body), None) =
         (&inherited.value, &inherited.body, &prop.body, &prop.value)
     {
@@ -2777,11 +2776,9 @@ pub(super) fn compose_amended_object(
         // class to build: the body amends its default (null) into a
         // `Dynamic`, as it does when the member is evaluated in place.
         let base = match &inherited.type_ann {
-            Some(ty) if super::types::inferred_new_type(ty, scope, 0).is_ok() => with_type_names(
-                inherited_names,
-                ty,
-                Expr::InferredNew(ty.clone(), earlier.clone()),
-            ),
+            Some(ty) if super::types::inferred_new_type(ty, inherited_site, 0).is_ok() => {
+                super::types::new_of_type(ty, earlier.clone(), inherited_site)
+            }
             _ => Expr::New(None, earlier.clone(), Vec::new()),
         };
         let overlay = with_template_locals(locals, prop, Expr::ObjectBody(body.clone()));
@@ -2823,6 +2820,11 @@ pub(super) fn compose_amended_object(
         return prop.clone();
     };
     let type_ann = prop.type_ann.clone().or_else(|| inherited.type_ann.clone());
+    let site = if prop.type_ann.is_some() {
+        scope
+    } else {
+        inherited_site
+    };
     let base = match &type_ann {
         None => without_overridden_members(base, body),
         // The untyped `new { ... }` of an extending module's replacement is
@@ -2831,13 +2833,13 @@ pub(super) fn compose_amended_object(
         // amendment's in the object, not stand where the class declares them.
         Some(ty)
             if parser::has_untyped_result_new(base)
-                && super::types::inferred_new_type(ty, scope, 0).is_ok() =>
+                && super::types::inferred_new_type(ty, site, 0).is_ok() =>
         {
             let mut typed = base.clone();
             parser::rewrite_untyped_result_new(&mut typed, &mut |entries| {
-                Expr::InferredNew(ty.clone(), entries)
+                super::types::new_of_type(ty, entries, site)
             });
-            with_type_names(inherited_names, ty, typed)
+            typed
         }
         Some(_) => base.clone(),
     };

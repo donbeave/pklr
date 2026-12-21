@@ -1,0 +1,2 @@
+import "dep.pkl" as Dep
+r = Dep.get().containsKey("a")

@@ -385,6 +385,9 @@ struct ModuleScopeSnapshot {
 pub(crate) struct OpenModule {
     path: PathBuf,
     declarations: Option<Body>,
+    /// Its `local` properties, which an amendment made while they are
+    /// unbound reads as a cycle.
+    locals: Vec<Name>,
 }
 
 #[cfg(feature = "native-io")]

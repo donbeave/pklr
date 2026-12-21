@@ -1,0 +1,6 @@
+x = 1
+y = module.x * 10
+q = module.x
+z = this.x
+function f() = module.x
+v = f()

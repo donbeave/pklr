@@ -83,6 +83,15 @@ pub(crate) fn object_key(value: &Value) -> Arc<str> {
     }
 }
 
+/// Whether a name that starts with `\0` is an entry's key, which is a
+/// member, and not one of the evaluator's own bindings.
+pub(crate) fn is_entry_key(key: &str) -> bool {
+    key.starts_with(crate::value::MAPPING_KEY_PREFIX)
+        || key.starts_with(CLASS_KEY_PREFIX)
+        || key.starts_with(DIRECTIVE_KEY_PREFIX)
+        || key.starts_with(VALUE_KEY_PREFIX)
+}
+
 /// Whether `key` stands for something other than a string.
 fn is_non_string_key(key: &str) -> bool {
     if let Some(stored) = key.strip_prefix(crate::value::MAPPING_KEY_PREFIX) {

@@ -1,0 +1,4 @@
+x: Int = 1
+local res2 = (this) { x = 2 }
+local function f() = res2.x * 10
+ok2 = f()

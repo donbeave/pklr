@@ -882,12 +882,10 @@ impl Evaluator {
 
     /// The properties the module at `path`, while it is being evaluated,
     /// declares (see `OpenModule`).
-    pub(super) fn open_module_declarations(&self, path: &Path) -> Option<Body> {
-        self.open_modules
-            .iter()
-            .rev()
-            .find(|open| open.path == path)
-            .and_then(|open| open.declarations.clone())
+    /// With them, its `local` properties.
+    pub(super) fn open_module_declarations(&self, path: &Path) -> Option<(Body, Vec<Name>)> {
+        let open = self.open_modules.iter().rev().find(|open| open.path == path)?;
+        Some((open.declarations.clone()?, open.locals.clone()))
     }
 
     /// Whether the module at `path` is being evaluated.

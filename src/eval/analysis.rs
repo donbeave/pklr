@@ -317,13 +317,10 @@ pub(super) fn object_method_import_receiver(expr: &Expr) -> Option<&str> {
 }
 
 pub(super) fn is_intrinsic_object_method(method: &str) -> bool {
-    // Import aliases evaluate to module objects. Only methods dispatched for
-    // `Value::Object` are whole-object uses here; list/string method names can
-    // still be user-defined exported methods such as `Dep.map()`.
-    matches!(
-        method,
-        "containsKey" | "toMap" | "toMapping" | "mapValues" | "filter" | "toList" | "toDynamic"
-    )
+    // Import aliases evaluate to module objects. Only the methods a module
+    // has (those of `Typed`) are whole-object uses here; others, such as
+    // `Dep.map()` or `Dep.mapValues()`, can only be methods it declares.
+    matches!(method, "toMap" | "toDynamic")
 }
 
 /// Whether a member of the module `body` can hand out the module's own value:

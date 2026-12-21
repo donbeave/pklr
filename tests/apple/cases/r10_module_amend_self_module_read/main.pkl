@@ -1,0 +1,6 @@
+x = 1
+y = module.x * 10
+w: Any = null
+local r = (module) { x = 2; w = module.x }
+ok = r.y
+ok2 = r.w

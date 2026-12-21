@@ -1,0 +1,7 @@
+import "dep.pkl" as Dep
+r1 = Dep.getProperty("b")
+r2 = Dep.hasProperty("b")
+r3 = Dep.toMap().containsKey("b")
+r4 = Dep.toDynamic().b
+r5 = Map("a", 1).containsKey("a")
+r6 = new Mapping { ["a"] = 1 }.containsKey("a")

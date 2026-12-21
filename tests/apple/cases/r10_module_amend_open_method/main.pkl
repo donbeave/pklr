@@ -1,0 +1,4 @@
+x: Int = 1
+local res2 = (this) { x = 2 }
+function f() = res2.x
+ok2 = f()
