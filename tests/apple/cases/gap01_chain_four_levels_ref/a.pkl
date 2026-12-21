@@ -1,0 +1,2 @@
+local defaults = new Dynamic { v = 1 }
+x = defaults

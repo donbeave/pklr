@@ -1,0 +1,1 @@
+function defaults(n: String) = new Dynamic { name = n; replicas = 1 }

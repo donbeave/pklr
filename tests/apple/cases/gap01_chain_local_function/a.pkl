@@ -1,0 +1,2 @@
+local function mk() = new Dynamic { v = 1 }
+x = mk()

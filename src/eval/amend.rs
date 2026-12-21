@@ -2112,19 +2112,6 @@ pub(super) fn push_base_property(inherited: &mut Vec<Arc<Property>>, prop: &Arc<
     inherited.push(prop.clone());
 }
 
-/// Whether `expr` builds a fresh object, so that amending it with a body is
-/// the same as evaluating the body over that object again.
-pub(super) fn builds_amendable_object(expr: &Expr) -> bool {
-    match expr {
-        Expr::New(..) | Expr::InferredNew(..) => true,
-        Expr::TemplateLocals(_, inner) | Expr::Checked(inner, _) => builds_amendable_object(inner),
-        Expr::Binop(BinOp::Add, left, right) => {
-            overlay_body(right).is_some() && builds_amendable_object(left)
-        }
-        _ => false,
-    }
-}
-
 /// The body of an amendment's right operand, and the template locals it was
 /// written under, if any.
 pub(super) fn overlay_body(expr: &Expr) -> Option<(&Body, Option<&LocalBindings>)> {
@@ -2649,9 +2636,6 @@ pub(super) fn compose_amended_object(
         }
         return prop.clone();
     };
-    if !builds_amendable_object(base) {
-        return prop.clone();
-    }
     let type_ann = prop.type_ann.clone().or_else(|| inherited.type_ann.clone());
     let base = match &type_ann {
         None => without_overridden_members(base, body),

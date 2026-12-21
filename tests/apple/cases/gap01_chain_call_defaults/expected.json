@@ -1,0 +1,7 @@
+{
+  "service": {
+    "name": "svc",
+    "replicas": 3,
+    "image": "x"
+  }
+}

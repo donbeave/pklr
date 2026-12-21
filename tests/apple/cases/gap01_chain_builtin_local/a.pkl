@@ -1,0 +1,2 @@
+local base = new Dynamic { v = 1 }
+x = (base) { w = 2 }

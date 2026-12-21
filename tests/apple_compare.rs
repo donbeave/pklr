@@ -47,6 +47,18 @@ macro_rules! cases {
 
 cases!(
     gap01_body_local_redeclared,
+    gap01_chain_builtin_local,
+    gap01_chain_call_defaults,
+    gap01_chain_conditional,
+    gap01_chain_extends,
+    gap01_chain_four_levels,
+    gap01_chain_four_levels_ref,
+    gap01_chain_import_value,
+    gap01_chain_inline_amend,
+    gap01_chain_local_function,
+    gap01_chain_local_ref,
+    gap01_chain_mapping,
+    gap01_chain_public_ref,
     gap01_child_local_public,
     gap01_class_inherited_this,
     gap01_class_inherited_this_override,

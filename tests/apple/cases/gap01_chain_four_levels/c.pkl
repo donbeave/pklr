@@ -1,0 +1,2 @@
+amends "b.pkl"
+x { y = 1 }

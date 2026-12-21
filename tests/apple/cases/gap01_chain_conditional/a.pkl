@@ -1,0 +1,2 @@
+local d = new Dynamic { v = 1 }
+x = if (true) d else null

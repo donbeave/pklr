@@ -1,0 +1,2 @@
+amends "c.pkl"
+x { q = 1 }

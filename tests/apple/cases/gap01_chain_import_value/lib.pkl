@@ -1,0 +1,1 @@
+val = new Dynamic { v = 1 }
