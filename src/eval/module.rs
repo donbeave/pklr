@@ -1276,9 +1276,10 @@ impl Evaluator {
             .iter()
             .filter(|prop| prop.body.is_some() && prop.value.is_none())
             .filter_map(|prop| {
-                let inherited = late_inherited_properties
-                    .iter()
-                    .rfind(|inherited| inherited.name == prop.name && inherited.value.is_some())?;
+                let inherited = late_inherited_properties.iter().rfind(|inherited| {
+                    inherited.name == prop.name
+                        && (inherited.value.is_some() || inherited.body.is_some())
+                })?;
                 let composed = compose_amended_object(inherited, prop, None, &scope);
                 composed.value.is_some().then_some(composed)
             })

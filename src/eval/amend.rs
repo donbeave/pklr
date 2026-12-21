@@ -2608,10 +2608,11 @@ pub(super) fn compose_amended_object(
 ) -> Arc<Property> {
     if let (None, Some(earlier), Some(body), None) =
         (&inherited.value, &inherited.body, &prop.body, &prop.value)
-        && (entries_add_elements(earlier) || entries_add_elements(body))
     {
-        // Two bodies that add elements, at any depth: the second adds to what
-        // the first made, so the member is rebuilt from both, in order. Each
+        // Two bodies: the second amends what the first makes, so the member is
+        // rebuilt from both, in order, in the scope of the final module (the
+        // first reads members that module may override, a `local` of its own
+        // among them), as one that adds elements must. Each
         // body stays a layer of its own, so the `local`s of one never replace
         // the other's. The first body amends the default of the type it
         // carried over from a type-only declaration, so the member keeps its

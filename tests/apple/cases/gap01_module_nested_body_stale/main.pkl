@@ -1,0 +1,3 @@
+amends "base.pkl"
+v = 2
+inner { r = 1 }

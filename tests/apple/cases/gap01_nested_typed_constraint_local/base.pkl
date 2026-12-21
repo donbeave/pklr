@@ -1,0 +1,5 @@
+obj {
+  v = 1
+  local c: Int(this > 0) = v
+  inner { q = c + 1 }
+}
