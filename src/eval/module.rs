@@ -2784,7 +2784,11 @@ impl Evaluator {
                 template_scope.set(name, value);
                 continue;
             }
-            let result = self.eval_local_value(&late.prop, expr, &template_scope, depth + 1);
+            let result = if &**name == SETTLED {
+                self.eval_property_value(&late.prop, expr, &template_scope, depth + 1)
+            } else {
+                self.eval_local_value(&late.prop, expr, &template_scope, depth + 1)
+            };
             // A failure surfaces only where the member is read.
             match result {
                 Ok(value) => {

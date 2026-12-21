@@ -1,0 +1,2 @@
+a = 1
+b: Int = if (a > 3) "str" else a
