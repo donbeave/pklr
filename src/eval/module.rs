@@ -2132,7 +2132,7 @@ impl Evaluator {
                 probe_scope.set_member_poison(name, Some(message.clone()));
                 probe_properties.shift_remove(name.as_ref());
             }
-            let probe_snapshot = module_snapshot(&scope, &Arc::new(probe_properties));
+            let probe_snapshot = module_snapshot(scope, &Arc::new(probe_properties));
             probe_scope.set("this", probe_snapshot.clone());
             probe_scope.set("module", probe_snapshot);
             // A local helper can retain an already-computed value,
