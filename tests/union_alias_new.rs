@@ -1,5 +1,7 @@
 //! `new` on a union type alias, as Pkl answers it.
 
+#![cfg(feature = "native-io")]
+
 fn eval(source: &str) -> Result<pklr::Value, pklr::Error> {
     pklr::Evaluator::new().eval_source(source, std::path::Path::new("/tmp/union_alias_new.pkl"))
 }
