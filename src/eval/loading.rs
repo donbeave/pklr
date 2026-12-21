@@ -270,7 +270,7 @@ impl Evaluator {
         mut bases: Option<&mut Vec<InheritedBase>>,
     ) -> Result<HashSet<Name>> {
         let mut refs = HashSet::default();
-        if depth > self.max_depth || crate::stack::exhausted() {
+        if crate::stack::too_deep(depth, self.max_depth) {
             crate::stack::limit_hit();
             return Ok(refs);
         }

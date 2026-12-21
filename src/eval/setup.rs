@@ -220,27 +220,28 @@ impl Evaluator {
         &mut self,
         mut body: impl FnMut(&mut Self) -> R + Send,
     ) -> R {
-        /// Restores the evaluator's depth limit even if `body` panics.
-        struct Restore<'a>(&'a mut Evaluator, usize);
+        /// Restores the evaluator's depth limit even if `body` panics, and
+        /// notes that a run which needed the large stack left deep state.
+        struct Restore<'a>(&'a mut Evaluator, usize, bool);
 
         impl Drop for Restore<'_> {
             fn drop(&mut self) {
                 self.0.max_depth = self.1;
+                if self.2 && crate::stack::large_needed() {
+                    self.0.grew = true;
+                }
             }
         }
 
         crate::stack::run(|large| {
             let saved = self.max_depth;
-            let guard = Restore(&mut *self, saved);
-            if large {
-                guard.0.grew = true;
-            }
+            let guard = Restore(&mut *self, saved, large);
             if large && !guard.0.max_depth_set {
                 guard.0.max_depth = crate::stack::EVAL_DEPTH;
             }
             let result = body(&mut *guard.0);
             drop(guard);
-            if large {
+            if large && crate::stack::large_needed() {
                 // These hold the parsed trees, which free recursively; do it
                 // here rather than on the caller's small stack.
                 self.parse_cache.clear();
@@ -550,5 +551,68 @@ impl Drop for Evaluator {
         // Whatever the evaluation left that was not deep enough to need a
         // large stack to free.
         crate::value::clear_compound_keys();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A module whose evaluation nests past the caller's depth limit.
+    fn nested(n: usize) -> String {
+        let mut src = String::from("x = ");
+        for i in 0..n {
+            let value = if i == 0 {
+                "0".to_string()
+            } else {
+                format!("a{}", i - 1)
+            };
+            src.push_str(&format!("let (a{i} = {value}) "));
+        }
+        src.push_str(&format!("a{}", n - 1));
+        src
+    }
+
+    fn eval(source: &str) -> (Value, bool) {
+        let mut evaluator = Evaluator::new();
+        let value = evaluator
+            .eval_source(source, Path::new("nesting.pkl"))
+            .unwrap();
+        (value, evaluator.grew)
+    }
+
+    /// A module that needed the large stack must not make every later
+    /// evaluation in the process start on one and free its state on another.
+    #[test]
+    fn evaluations_after_a_deep_module_do_not_each_start_a_thread() {
+        let _learning = crate::stack::learn_preference();
+        let (_, grew) = eval(&nested(40));
+        assert!(
+            grew,
+            "the deep evaluation holds state too deep to free here"
+        );
+
+        let before = crate::stack::spawns();
+        for _ in 0..200 {
+            let (value, grew) = eval("x = 1");
+            assert!(!grew);
+            assert!(matches!(&value, Value::Object(..)));
+        }
+        let spawned = crate::stack::spawns() - before;
+        assert!(spawned <= 1, "{spawned} threads for 200 shallow modules");
+    }
+
+    #[test]
+    fn a_deep_module_still_starts_on_the_large_stack_once_one_needed_it() {
+        let _learning = crate::stack::learn_preference();
+        eval(&nested(40));
+        let before = crate::stack::spawns();
+        for _ in 0..5 {
+            let (_, grew) = eval(&nested(40));
+            assert!(grew);
+        }
+        // A thread to evaluate on and a thread to free the state on, per
+        // module, and none for a discarded first attempt.
+        assert_eq!(crate::stack::spawns() - before, 10);
     }
 }

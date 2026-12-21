@@ -13,6 +13,7 @@ impl<'a> Parser<'a> {
 
     pub(super) fn deepen(&mut self) -> Result<()> {
         let limit = nesting_limit();
+        crate::stack::note_parser_depth(self.depth);
         if self.depth >= limit || crate::stack::exhausted() {
             crate::stack::limit_hit();
             let limit = limit.min(self.depth);

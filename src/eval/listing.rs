@@ -19,7 +19,7 @@ impl Evaluator {
         inherited_locals: &[(String, Expr)],
         elem_class: Option<&Arc<Value>>,
     ) -> Result<()> {
-        if depth > self.max_depth || crate::stack::exhausted() {
+        if crate::stack::too_deep(depth, self.max_depth) {
             crate::stack::limit_hit();
             return Err(Error::Eval("maximum recursion depth exceeded".into()));
         }

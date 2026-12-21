@@ -115,7 +115,7 @@ impl Evaluator {
         // Class defaults can recursively materialize more class defaults
         // without passing through `eval_expr`. Keep that path under the same
         // depth ceiling as ordinary expression evaluation.
-        if depth > self.max_depth || crate::stack::exhausted() {
+        if crate::stack::too_deep(depth, self.max_depth) {
             crate::stack::limit_hit();
             return Err(Error::Eval("maximum recursion depth exceeded".into()));
         }

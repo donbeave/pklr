@@ -736,6 +736,7 @@ impl Evaluator {
         let mut parent = module.amends.clone().or_else(|| module.extends.clone());
         let mut from = path.to_path_buf();
         while let Some(uri) = parent {
+            crate::stack::note_levels(levels.len());
             if levels.len() > self.max_depth {
                 crate::stack::limit_hit();
                 break;

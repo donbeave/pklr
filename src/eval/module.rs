@@ -802,7 +802,7 @@ impl Evaluator {
         inherited_scope: Option<Scope>,
         requested_fields: Option<HashSet<Name>>,
     ) -> Result<Value> {
-        if depth > self.max_depth || crate::stack::exhausted() {
+        if crate::stack::too_deep(depth, self.max_depth) {
             crate::stack::limit_hit();
             return Err(Error::Eval(format!(
                 "max import depth {} exceeded",
