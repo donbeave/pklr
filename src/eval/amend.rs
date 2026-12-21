@@ -1464,10 +1464,36 @@ impl Evaluator {
         // A partial module value is amended as the module itself is: whole,
         // its members keep the types they declare.
         if let Value::Object(_, Some(source)) = &base
-            && source.module_path.is_some()
+            && let Some(path) = &source.module_path
         {
-            let whole = self.whole_module(base, depth + 1)?;
-            return self.eval_value_amendment(whole, overlay_entries, scope, depth);
+            let Some(declarations) = self.open_module_declarations(path) else {
+                let whole = self.whole_module(base, depth + 1)?;
+                return self.eval_value_amendment(whole, overlay_entries, scope, depth);
+            };
+            // A module still being evaluated is rebuilt from what it
+            // declares, in its scope as the value captured it. Pkl reads
+            // such an amendment's members lazily; here one that amends the
+            // module again from within is a cycle, which fails that member.
+            if self.amending_open_modules.iter().any(|open| **open == **path) {
+                return Err(Error::Eval(format!(
+                    "Cannot amend module `{}` while it is being evaluated: its import is circular.",
+                    path.display()
+                )));
+            }
+            let mut rebuilt = (**source).clone();
+            rebuilt.entries = declarations;
+            // The scope was captured while its `module` was being replaced:
+            // there, `module` is the value amended.
+            let mut captured = restore_scope(&capture_object_source_scope(source));
+            captured.set("module", base.clone());
+            rebuilt.captured = SourceScope::lazy(&captured, Vec::new(), Vec::new());
+            rebuilt.module_path = None;
+            // Its members so far are not the base: all come from what it declares.
+            let rebuilt = Value::Object(Arc::default(), Some(Arc::new(rebuilt)));
+            self.amending_open_modules.push(path.to_path_buf());
+            let result = self.eval_value_amendment(rebuilt, overlay_entries, scope, depth);
+            self.amending_open_modules.pop();
+            return result;
         }
         if overlay_entries
             .iter()

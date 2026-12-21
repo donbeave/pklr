@@ -1008,7 +1008,10 @@ impl Evaluator {
             )));
         }
         self.open_bodies.push(Arc::clone(&module.body));
-        self.open_modules.push(path.to_path_buf());
+        self.open_modules.push(OpenModule {
+            path: path.to_path_buf(),
+            declarations: None,
+        });
         let result = self.eval_open_module(module, path, depth, inherited_scope, requested_fields);
         self.open_modules.pop();
         self.open_bodies.pop();
@@ -1304,8 +1307,20 @@ impl Evaluator {
             .collect();
         // The value `module` and `this` hold while the module is evaluated
         // is partial: it has no entries to rebuild it from, so one that
-        // amends it completes it first (`whole_module`).
+        // amends it completes it first (`whole_module`), or rebuilds it from
+        // these declarations while the module is open.
         {
+            let mut declared: IndexMap<Name, Entry> = IndexMap::new();
+            for prop in declarations.clone() {
+                if !prop.is_method && !has_modifier(&prop.modifiers, Modifier::Local) {
+                    let prop = Arc::new(prop.clone());
+                    declared.shift_remove(&prop.name);
+                    declared.insert(prop.name.clone(), Entry::Property(prop));
+                }
+            }
+            if let Some(open) = self.open_modules.last_mut() {
+                open.declarations = Some(Arc::new(declared.into_values().collect()));
+            }
             let mut source = Arc::unwrap_or_clone(module_source(None, Some(Arc::from(path))));
             source.hidden_members = hidden_members.clone();
             scope.set(
@@ -4110,9 +4125,15 @@ const SETTLED: &str = "\0settled-member";
 const BASE_VALUE: &str = "\0base-value:";
 
 /// The value of a module as seen from inside it: `module` and `this`.
+/// It captures the module's scope as it is, where an amendment of the value
+/// evaluates the module's declarations.
 fn module_snapshot(scope: &Scope, props: &Arc<ObjectMap>) -> Value {
     let source = match scope.get(MODULE_HIDDEN) {
-        Some(Value::Object(_, source)) => source.clone(),
+        Some(Value::Object(_, Some(source))) => {
+            let mut source = (**source).clone();
+            source.captured = SourceScope::lazy(scope, Vec::new(), Vec::new());
+            Some(Arc::new(source))
+        }
         _ => None,
     };
     Value::Object(Arc::clone(props), source)

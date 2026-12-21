@@ -252,8 +252,11 @@ pub struct Evaluator {
     /// Modules a narrowed import evaluated: another narrowed import of one is
     /// evaluated whole.
     narrowed_modules: HashSet<PathBuf>,
-    /// The paths of the modules being evaluated, innermost last.
-    open_modules: Vec<PathBuf>,
+    /// The modules being evaluated, innermost last.
+    open_modules: Vec<OpenModule>,
+    /// The open modules whose value an amendment is rebuilding from their
+    /// declarations (see `eval_value_amendment`).
+    amending_open_modules: Vec<PathBuf>,
     /// Host-provided IO for files, environment, HTTP, packages, and globs.
     capabilities: Box<dyn EvalCapabilities>,
     /// Set from another thread to stop the evaluation (see
@@ -372,6 +375,13 @@ struct ModuleScopeSnapshot {
     overridden_properties: HashSet<Name>,
     /// The property annotations the module declares or inherits.
     annotations: Option<Arc<crate::value::ModuleAnnotations>>,
+}
+
+/// A module being evaluated: its path, and the properties it declares, its
+/// bases' included, from which an amendment of its value rebuilds it.
+pub(crate) struct OpenModule {
+    path: PathBuf,
+    declarations: Option<Body>,
 }
 
 #[cfg(feature = "native-io")]

@@ -880,9 +880,19 @@ impl Evaluator {
         Ok(false)
     }
 
+    /// The properties the module at `path`, while it is being evaluated,
+    /// declares (see `OpenModule`).
+    pub(super) fn open_module_declarations(&self, path: &Path) -> Option<Body> {
+        self.open_modules
+            .iter()
+            .rev()
+            .find(|open| open.path == path)
+            .and_then(|open| open.declarations.clone())
+    }
+
     /// Whether the module at `path` is being evaluated.
     pub(super) fn module_is_open(&self, path: &Path) -> bool {
-        self.open_modules.iter().any(|open| open == path)
+        self.open_modules.iter().any(|open| open.path == path)
     }
 
     /// The whole module a partial module value stands for: one a narrowed

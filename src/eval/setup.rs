@@ -178,6 +178,7 @@ impl Evaluator {
             scoped_imports_in_flight: HashSet::default(),
             narrowed_modules: HashSet::default(),
             open_modules: Vec::new(),
+            amending_open_modules: Vec::new(),
             capabilities: Box::new(capabilities),
             cancel: None,
             #[cfg(feature = "package-zip")]
@@ -424,6 +425,7 @@ impl Evaluator {
         self.scoped_imports_in_flight.clear();
         self.narrowed_modules.clear();
         self.open_modules.clear();
+        self.amending_open_modules.clear();
         self.converters.clear();
         self.output_props.clear();
         self.module_output = None;
