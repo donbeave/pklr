@@ -47,9 +47,14 @@ struct OverrideCheck<'a> {
 }
 
 /// The scopes the types of inherited properties resolve in, by the key of the
-/// module that declared them (see `Evaluator::declaring_type_scope`).
+/// module that declared them (see `Evaluator::declaring_type_scope`). `bases`
+/// hold what a type's names resolve in; `checks` add the declarer's `local`
+/// members, which only a constraint reads and which are costly to evaluate.
 #[derive(Default)]
-struct DeclaringScopes(HashMap<PathBuf, Option<Scope>>);
+struct DeclaringScopes {
+    bases: HashMap<PathBuf, Option<Scope>>,
+    checks: HashMap<PathBuf, Scope>,
+}
 
 /// The failure an error stands for that was raised while a value was checked
 /// against a type, or the error itself when it is not one of the value's.
@@ -411,48 +416,53 @@ impl Evaluator {
             .clone()
     }
 
-    /// The scope the type of the inherited property `name` resolves in, kept
-    /// in `scopes`, or `None` when no module `check.path` amends or extends
-    /// declares it.
+    /// The scope the type `ty` of the inherited property `name` resolves in,
+    /// kept in `scopes`, or `None` when no module `check.path` amends or
+    /// extends declares it. The declarer's `local` members are evaluated only
+    /// when `ty` holds a constraint to read them.
     fn declaring_type_scope<'s>(
         &mut self,
         check: &OverrideCheck<'_>,
         name: &str,
+        ty: &crate::parser::TypeExpr,
         scopes: &'s mut DeclaringScopes,
     ) -> Result<Option<&'s Scope>> {
         let Some(declarer) = self.declaring_module(check.path, name) else {
             return Ok(None);
         };
-        if !scopes.0.contains_key(&declarer) {
-            let found = self.declaring_check_scope(&declarer, check)?;
-            scopes.0.insert(declarer.clone(), found);
+        if !scopes.bases.contains_key(&declarer) {
+            let found = self.declaring_base_scope(&declarer, check);
+            scopes.bases.insert(declarer.clone(), found);
         }
-        Ok(scopes.0.get(&declarer).and_then(Option::as_ref))
+        let Some(base) = scopes.bases.get(&declarer).and_then(Option::as_ref) else {
+            return Ok(None);
+        };
+        if !type_has_constraint(ty, base) {
+            return Ok(Some(base));
+        }
+        if !scopes.checks.contains_key(&declarer) {
+            let found = self.declaring_check_scope(&declarer, check.depth, base.clone())?;
+            scopes.checks.insert(declarer.clone(), found);
+        }
+        Ok(scopes.checks.get(&declarer))
     }
 
     /// The scope the type of a property that the module saved under
-    /// `declarer` declares resolves in. Its aliases, classes and imports are
-    /// the module's own. The members it reads are the module being evaluated's,
-    /// as they are where the type is checked: the values the amending modules
-    /// gave its public properties in `check.public`, `module` as that module,
-    /// and its `local` members evaluated again against them, as for the
-    /// properties the amending module inherits. A `local` member of an
-    /// amending module is no member of the declarer, so it is not seen.
-    fn declaring_check_scope(
+    /// `declarer` declares resolves its names in. Its aliases, classes and
+    /// imports are the module's own. The members it reads are the module being
+    /// evaluated's, as they are where the type is checked: the values the
+    /// amending modules gave its public properties in `check.public`, and
+    /// `module` as that module.
+    fn declaring_base_scope(
         &mut self,
         declarer: &Path,
         check: &OverrideCheck<'_>,
-    ) -> Result<Option<Scope>> {
+    ) -> Option<Scope> {
         let identity = self.module_type_namespace(declarer);
-        let Some(mut root) = self.saved_type_scope(declarer, &identity) else {
-            return Ok(None);
-        };
+        let mut root = self.saved_type_scope(declarer, &identity)?;
         // Aliases the module inherits resolve where their module declares them.
         root.alias_module = Some(Arc::new(declarer.to_path_buf()));
-        let Some(saved) = self.module_scopes.get(declarer) else {
-            return Ok(None);
-        };
-        let locals = LocalBindings(Arc::new(saved.locals.clone()));
+        let saved = self.module_scopes.get(declarer)?;
         let mut scope = root.child();
         for prop in &saved.late_properties {
             if let Some(value) = check.public.get(&*prop.name) {
@@ -464,7 +474,24 @@ impl Evaluator {
             scope.set("module", module.clone());
             scope.set("this", module.clone());
         }
-        self.template_scope(&locals, &scope, check.depth).map(Some)
+        Some(scope)
+    }
+
+    /// `base` with the `local` members of the module saved under `declarer`
+    /// evaluated again against the values `base` holds, as for the properties
+    /// the amending module inherits. A `local` member of an amending module is
+    /// no member of the declarer, so it is not seen.
+    fn declaring_check_scope(
+        &mut self,
+        declarer: &Path,
+        depth: usize,
+        base: Scope,
+    ) -> Result<Scope> {
+        let Some(saved) = self.module_scopes.get(declarer) else {
+            return Ok(base);
+        };
+        let locals = LocalBindings(Arc::new(saved.locals.clone()));
+        self.template_scope(&locals, &base, depth)
     }
 
     /// `scope` with the `local` members of every module `path` amends or
@@ -1785,7 +1812,7 @@ impl Evaluator {
                         .or(prop.type_ann.as_ref())
                         .expect("checked above");
                     let type_scope = self
-                        .declaring_type_scope(check, &prop.name, &mut declaring_scopes)?
+                        .declaring_type_scope(check, &prop.name, ty, &mut declaring_scopes)?
                         .unwrap_or(check.fallback_scope);
                     if let Some(message) =
                         self.constraint_failure(value, ty, &prop.name, type_scope, depth)?
@@ -1941,7 +1968,7 @@ impl Evaluator {
                 continue;
             };
             let type_scope = self
-                .declaring_type_scope(check, name, &mut declaring_scopes)?
+                .declaring_type_scope(check, name, ty, &mut declaring_scopes)?
                 .unwrap_or(fallback_scope);
             if let Some(message) =
                 self.override_type_failure(&value, ty, name, type_scope, depth)?
