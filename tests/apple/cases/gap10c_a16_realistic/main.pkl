@@ -1,0 +1,5 @@
+amends "base.pkl"
+tuning {
+  ["workers"] = 4
+  ["maxConnections"] = "100000 # Function"
+}

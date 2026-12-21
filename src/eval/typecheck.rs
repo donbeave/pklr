@@ -1716,15 +1716,6 @@ pub(super) fn type_names_unresolved(ty: &crate::parser::TypeExpr, scope: &Scope)
     }
 }
 
-/// Some pantry constraints use Pkl's predicate-composition semantics, which
-/// pklr does not implement yet. Keep that evaluator limitation deferred; it
-/// is distinct from a user `throw` reached by a supported predicate.
-pub(super) fn is_deferred_constraint_evaluator_error(message: &str) -> bool {
-    message.starts_with("Operator `")
-        && message.contains(" is not defined for operand types `")
-        && message.contains("Function")
-}
-
 /// Whether `val` is an object body whose class pklr did not infer: not a
 /// `Dynamic` made by `new Dynamic`, not a `Mapping`, and no class instance.
 /// pkl gives such a `new { ... }` the class its declared type names; pklr does

@@ -1,0 +1,2 @@
+amends "base.pkl"
+settings { timeout = "Function" }

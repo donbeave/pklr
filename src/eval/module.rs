@@ -53,12 +53,11 @@ struct DeclaringScopes(HashMap<PathBuf, Option<Scope>>);
 
 /// The failure an error stands for that was raised while a value was checked
 /// against a type, or the error itself when it is not one of the value's.
-/// A constraint that fails to evaluate fails the value, as in pkl, except for
-/// the limitation that is deferred; cancellation, the recursion limit and
-/// every error of evaluation as a whole propagate.
+/// A constraint that fails to evaluate fails the value, as in pkl, whatever
+/// its message says; cancellation, the recursion limit and every error of
+/// evaluation as a whole propagate.
 fn constraint_error_failure(error: Error) -> Result<Option<String>> {
     match error {
-        Error::Eval(message) if is_deferred_constraint_evaluator_error(&message) => Ok(None),
         error if !super::failed::is_member_failure(&error) => Err(error),
         Error::Eval(message) => Ok(Some(message)),
         error => Err(error),
@@ -1047,9 +1046,17 @@ impl Evaluator {
         // an untyped `new` continues to amend the base property's default
         // rather than constructing a Dynamic object. This is the module
         // counterpart of `inherit_property_types` for classes.
-        let typed_body = module.amends.as_ref().and_then(|_| {
-            self.inherit_module_property_types(&module.body, &late_inherited_properties, &mut scope)
-        });
+        let typed_body = module
+            .amends
+            .as_ref()
+            .or(module.extends.as_ref())
+            .and_then(|_| {
+                self.inherit_module_property_types(
+                    &module.body,
+                    &late_inherited_properties,
+                    &mut scope,
+                )
+            });
         let body = typed_body.as_ref().unwrap_or(&module.body);
         // These annotations were reconstructed from the amended module, not
         // written in this body. They guide `new` and body evaluation above.

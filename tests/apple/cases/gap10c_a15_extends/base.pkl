@@ -1,0 +1,2 @@
+open module base
+settings: Dynamic(this.replicas <= 10) = new { replicas = 1 }

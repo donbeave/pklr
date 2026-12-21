@@ -1,0 +1,2 @@
+extends "base.pkl"
+settings { replicas = "999 Function" }

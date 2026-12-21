@@ -1,0 +1,1 @@
+settings: Dynamic(this.timeout < 60) = new { timeout = 10 }

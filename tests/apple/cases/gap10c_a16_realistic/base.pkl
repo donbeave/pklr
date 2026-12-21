@@ -1,0 +1,2 @@
+/// Free-form tuning knobs; every numeric knob must stay below 100.
+tuning: Mapping<String, Any>(toMap().values.every((v) -> v < 100)) = new {}

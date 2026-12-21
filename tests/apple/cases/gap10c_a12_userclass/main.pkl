@@ -1,0 +1,3 @@
+amends "base.pkl"
+local class MyFunction { x = 1 }
+settings { timeout = new MyFunction {} }
