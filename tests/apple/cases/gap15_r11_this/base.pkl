@@ -1,0 +1,5 @@
+open module base
+x = 1
+b = let (m = this) m.c + 1
+c = y * 10
+y = x + 1

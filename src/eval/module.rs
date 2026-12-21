@@ -69,6 +69,13 @@ fn constraint_error_failure(error: Error) -> Result<Option<String>> {
     }
 }
 
+/// Whether a read of `name` reaches the object around the code, and so any of
+/// its members: `this`, `module`, `super` and `outer`. Every pass that decides
+/// which members a change reaches must treat these alike.
+fn names_enclosing_object(name: &str) -> bool {
+    matches!(name, "this" | "module" | "super" | "outer")
+}
+
 impl Evaluator {
     /// The `module` binding's value, which has no source of its own, carrying
     /// the module's class so `module.getClass()` can name it. A scope that
@@ -1515,7 +1522,7 @@ impl Evaluator {
                 // made the value the base holds: the body amends that value,
                 // so the expression is evaluated once, as in Pkl.
                 let reads_overridable = |name: &Name| {
-                    matches!(&**name, "this" | "module" | "super" | "outer")
+                    names_enclosing_object(name)
                         || &**name == DYNAMIC_SIBLING_REF
                         || late_inherited_properties.iter().any(|p| p.name == *name)
                         || child_candidates.iter().any(|p| p.name == *name)
@@ -1825,10 +1832,7 @@ impl Evaluator {
                 .map(|annotation| Entry::Elem(annotation_instance(annotation)))
                 .collect();
             let names = referenced_roots(&instances);
-            let captured = if names
-                .iter()
-                .any(|name| matches!(&**name, "this" | "module" | "super" | "outer"))
-            {
+            let captured = if names.iter().any(|name| names_enclosing_object(name)) {
                 super::scope::capture_scope(&scope)
             } else {
                 super::scope::capture_scope_names(&scope, names.iter().map(|n| &**n))
@@ -2510,9 +2514,13 @@ impl Evaluator {
                     for prop in late_inherited_properties {
                         if !reaches.contains(prop.name.as_ref())
                             && property_reference_names(prop).iter().any(|name| {
-                                // A computed read, or an object handed to a
-                                // call, may reach any member of this module.
-                                &**name == DYNAMIC_SIBLING_REF || reaches.contains(name)
+                                // A computed read, an object handed to a call,
+                                // and a read of the module itself or of the
+                                // object around it may reach any member of this
+                                // module.
+                                &**name == DYNAMIC_SIBLING_REF
+                                    || names_enclosing_object(name)
+                                    || reaches.contains(name)
                             })
                         {
                             reaches.insert(prop.name.clone());
@@ -2531,7 +2539,7 @@ impl Evaluator {
             property_reference_names(prop).iter().any(|name| {
                 &**name == DYNAMIC_SIBLING_REF
                     || reaches_child().contains(name)
-                    || matches!(&**name, "this" | "module" | "super" | "outer")
+                    || names_enclosing_object(name)
             })
         };
         let mut evaluated_unchanging: HashSet<Name> = HashSet::default();
@@ -2560,10 +2568,10 @@ impl Evaluator {
                     && scope.get(prop.name.as_ref()).is_some()
                 {
                     let reads = referenced_roots(body);
-                    if !reads.iter().any(|name| {
-                        reaches_child().contains(name)
-                            || matches!(name.as_ref(), "this" | "module" | "super" | "outer")
-                    }) {
+                    if !reads
+                        .iter()
+                        .any(|name| reaches_child().contains(name) || names_enclosing_object(name))
+                    {
                         continue;
                     }
                     // The first declaration of the member makes it anew; the

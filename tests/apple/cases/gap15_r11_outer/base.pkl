@@ -1,0 +1,5 @@
+open module base
+x = 1
+b = (new Dynamic { q = outer.c }).q + 1
+c = y * 10
+y = x + 1

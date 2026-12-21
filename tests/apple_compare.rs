@@ -548,4 +548,11 @@ cases!(
     gap15_r33_mapvalues_single,
     gap15_r33_tomap_hidden,
     gap15_r33_tomapping_module,
+    gap15_r11_extends_prop,
+    gap15_r11_outer,
+    gap15_r11_this,
+    gap15_r11_amends_body,
+    gap15_r11_listing,
+    gap15_r11_constraint,
+    gap15_r11_direct,
 );

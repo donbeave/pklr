@@ -1,0 +1,3 @@
+amends "base.pkl"
+x = 5
+box { w = 1 }

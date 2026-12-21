@@ -1,0 +1,5 @@
+x = 1
+y = x + 1
+c = y * 10
+b = let (m = module) m.c + 1
+items { b }
