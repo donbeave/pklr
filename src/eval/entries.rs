@@ -3146,9 +3146,12 @@ fn receiver_reads_non_const(
             receiver_reads_non_const(value, non_const_members, supers)
         }
         Expr::Lambda(_, value) => receiver_reads_non_const(value, non_const_members, supers),
+        Expr::TemplateLocals(locals, value) => locals
+            .late_exprs()
+            .find_map(|late| receiver_reads_non_const(late, non_const_members, supers))
+            .or_else(|| receiver_reads_non_const(value, non_const_members, supers)),
         Expr::Unop(_, value)
         | Expr::Throw(value)
-        | Expr::TemplateLocals(_, value)
         | Expr::Trace(value, _)
         | Expr::Constraint(value, ..)
         | Expr::Read(value, _)

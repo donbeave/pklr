@@ -531,12 +531,14 @@ pub(super) fn expr_reads_module_super(expr: &Expr) -> bool {
         | Expr::NullSafeField(value, _)
         | Expr::Unop(_, value)
         | Expr::Throw(value)
-        | Expr::TemplateLocals(_, value)
         | Expr::Trace(value, _)
         | Expr::Constraint(value, ..)
         | Expr::Read(value, _)
         | Expr::ReadOrNull(value, _)
         | Expr::ReadGlob(value, _) => expr_reads_module_super(value),
+        Expr::TemplateLocals(locals, value) => {
+            locals.late_exprs().any(expr_reads_module_super) || expr_reads_module_super(value)
+        }
         Expr::Index(left, right) | Expr::Binop(_, left, right) => {
             expr_reads_module_super(left) || expr_reads_module_super(right)
         }

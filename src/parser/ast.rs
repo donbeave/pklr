@@ -552,6 +552,18 @@ pub enum Expr {
 #[derive(Debug, Clone)]
 pub struct LocalBindings(pub std::sync::Arc<Vec<(std::sync::Arc<str>, LocalBinding)>>);
 
+impl LocalBindings {
+    /// The expressions of the late locals among the bindings. They are
+    /// evaluated wherever the bindings are, so whatever reads an expression
+    /// under these bindings reads these too.
+    pub(crate) fn late_exprs(&self) -> impl Iterator<Item = &Expr> {
+        self.0.iter().filter_map(|(_, binding)| match binding {
+            LocalBinding::Late(late) => late.prop.value.as_ref(),
+            _ => None,
+        })
+    }
+}
+
 /// What a saved `local` member is bound to.
 #[derive(Debug, Clone)]
 pub enum LocalBinding {

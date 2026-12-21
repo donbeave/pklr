@@ -238,9 +238,14 @@ pub(super) fn collect_expr_import_field_uses(
             body_shadows.extend(params.iter().map(nm));
             collect_expr_import_field_uses(value, uses, &body_shadows);
         }
+        Expr::TemplateLocals(locals, value) => {
+            for late in locals.late_exprs() {
+                collect_expr_import_field_uses(late, uses, shadows);
+            }
+            collect_expr_import_field_uses(value, uses, shadows);
+        }
         Expr::Unop(_, value)
         | Expr::Throw(value)
-        | Expr::TemplateLocals(_, value)
         | Expr::Trace(value, _)
         | Expr::Constraint(value, ..)
         | Expr::Read(value, _)
@@ -1237,9 +1242,14 @@ fn collect_sibling_field_refs_expr_in(
             include_this,
             shadowed && !params.iter().any(|param| param == "module"),
         ),
+        Expr::TemplateLocals(locals, body) => {
+            for late in locals.late_exprs() {
+                collect_sibling_field_refs_expr_in(late, refs, include_this, shadowed);
+            }
+            collect_sibling_field_refs_expr_in(body, refs, include_this, shadowed);
+        }
         Expr::Unop(_, body)
         | Expr::Throw(body)
-        | Expr::TemplateLocals(_, body)
         | Expr::Trace(body, _)
         | Expr::Constraint(body, ..)
         | Expr::Read(body, _)
@@ -2112,12 +2122,17 @@ fn collect_field_names_expr(expr: &Expr, out: &mut HashSet<Name>) {
         | Expr::Checked(value, _)
         | Expr::Unop(_, value)
         | Expr::Throw(value)
-        | Expr::TemplateLocals(_, value)
         | Expr::Trace(value, _)
         | Expr::Constraint(value, ..)
         | Expr::Read(value, _)
         | Expr::ReadOrNull(value, _)
         | Expr::ReadGlob(value, _) => collect_field_names_expr(value, out),
+        Expr::TemplateLocals(locals, value) => {
+            for late in locals.late_exprs() {
+                collect_field_names_expr(late, out);
+            }
+            collect_field_names_expr(value, out);
+        }
         Expr::StringInterpolation(parts) => {
             for part in parts {
                 if let StringInterpPart::Expr(expr) = part {
@@ -2701,12 +2716,8 @@ fn collect_expr_refs_in(
         }
         Expr::TemplateLocals(locals, value) => {
             // A local evaluated anew reads through to the module's members.
-            for (_, binding) in locals.0.iter() {
-                if let LocalBinding::Late(late) = binding
-                    && let Some(local_value) = &late.prop.value
-                {
-                    collect_expr_refs_in(local_value, refs, shadows, aliases, definitions);
-                }
+            for late in locals.late_exprs() {
+                collect_expr_refs_in(late, refs, shadows, aliases, definitions);
             }
             collect_expr_refs_in(value, refs, shadows, aliases, definitions)
         }
@@ -2908,9 +2919,14 @@ pub(super) fn collect_unshadowed_names(expr: &Expr, names: &mut HashSet<Name>) {
             collect_unshadowed_type_names(ty, names);
         }
         Expr::Lambda(_, value) => collect_unshadowed_names(value, names),
+        Expr::TemplateLocals(locals, value) => {
+            for late in locals.late_exprs() {
+                collect_unshadowed_names(late, names);
+            }
+            collect_unshadowed_names(value, names);
+        }
         Expr::Unop(_, value)
         | Expr::Throw(value)
-        | Expr::TemplateLocals(_, value)
         | Expr::Trace(value, _)
         | Expr::Constraint(value, ..)
         | Expr::Read(value, _)
@@ -3145,9 +3161,11 @@ pub(super) fn expr_mentions<N: Needle + ?Sized>(expr: &Expr, name: &N) -> bool {
             expr_mentions(value, name) || type_mentions(ty, name)
         }
         Expr::Lambda(_, value) => expr_mentions(value, name),
+        Expr::TemplateLocals(locals, value) => {
+            locals.late_exprs().any(|late| expr_mentions(late, name)) || expr_mentions(value, name)
+        }
         Expr::Unop(_, value)
         | Expr::Throw(value)
-        | Expr::TemplateLocals(_, value)
         | Expr::Trace(value, _)
         | Expr::Constraint(value, ..)
         | Expr::Read(value, _)
@@ -3198,9 +3216,12 @@ pub(super) fn mapping_entry_mentions_this(expr: &Expr) -> bool {
         Expr::Is(value, _) | Expr::As(value, _) | Expr::Checked(value, _) => {
             mapping_entry_mentions_this(value)
         }
+        Expr::TemplateLocals(locals, value) => {
+            locals.late_exprs().any(mapping_entry_mentions_this)
+                || mapping_entry_mentions_this(value)
+        }
         Expr::Unop(_, value)
         | Expr::Throw(value)
-        | Expr::TemplateLocals(_, value)
         | Expr::Trace(value, _)
         | Expr::Constraint(value, ..)
         | Expr::Read(value, _)
@@ -3328,9 +3349,14 @@ impl InstanceReads {
                 self.expr(value, depth)
             }
             Expr::Lambda(_, value) => self.expr(value, depth),
+            Expr::TemplateLocals(locals, value) => {
+                for late in locals.late_exprs() {
+                    self.expr(late, depth);
+                }
+                self.expr(value, depth);
+            }
             Expr::Unop(_, value)
             | Expr::Throw(value)
-            | Expr::TemplateLocals(_, value)
             | Expr::Trace(value, _)
             | Expr::Constraint(value, ..)
             | Expr::Read(value, _)

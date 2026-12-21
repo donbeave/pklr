@@ -1,0 +1,6 @@
+name = "default"
+local copy = name
+obj {
+  local function g() = copy
+  v = g()
+}

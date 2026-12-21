@@ -1,0 +1,4 @@
+name = "default"
+local c = module.other
+result = c
+other = name + "!"
