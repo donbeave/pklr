@@ -1,0 +1,5 @@
+amends "base.pkl"
+obj {
+  local c = "x"
+  inner { base = 4; r = c }
+}

@@ -1,0 +1,4 @@
+obj {
+  local c = inner.base
+  inner { base = 1; q = c }
+}
