@@ -721,10 +721,9 @@ impl Evaluator {
             &all_props,
             this_source.as_ref(),
         );
-        // Locals run before properties, so an untyped local may initially be
-        // unable to read a member of this body. Keep only those locals for a
-        // later retry as members bind; typed locals retain their existing
-        // failure behavior.
+        // Locals run before properties, so a local may initially be unable to
+        // read a member of this body. Keep those locals for a later retry as
+        // members bind.
         let failed_locals: Vec<usize> = Vec::new();
         // A property may depend on one of those locals. This is deliberately
         // narrower than a general object retry: only value properties that
@@ -2753,8 +2752,8 @@ struct BodyState<'a> {
     this_aliases: Vec<Name>,
     /// The class `this` is an instance of, while a `pkl:ref` module is in use.
     this_source: Option<Arc<ObjectSource>>,
-    /// Untyped locals that failed, possibly because they read a member of
-    /// this body not yet bound.
+    /// Locals that failed, possibly because they read a member of this body
+    /// not yet bound.
     failed_locals: Vec<usize>,
     /// Value properties that failed while a local was pending.
     failed_properties: Vec<(usize, String)>,
