@@ -342,7 +342,8 @@ pub(super) fn is_intrinsic_object_method(method: &str) -> bool {
 /// only. `functions` are the methods the module declares itself: a call of
 /// one through `module` reads that member alone.
 pub(super) fn module_escapes(body: &[Entry], functions: &HashSet<Name>) -> bool {
-    body.iter().any(|entry| entry_lets_module_escape(entry, true, false, functions))
+    body.iter()
+        .any(|entry| entry_lets_module_escape(entry, true, false, functions))
 }
 
 fn entry_lets_module_escape(
@@ -359,12 +360,19 @@ fn entry_lets_module_escape(
             .any(|entry| entry_lets_module_escape(entry, this_is_module, shadowed, functions))
     };
     let constraints = |ty: &crate::parser::TypeExpr| {
-        ty.constraints().into_iter().any(|constraint| expr(constraint, false))
+        ty.constraints()
+            .into_iter()
+            .any(|constraint| expr(constraint, false))
     };
     match entry {
         Entry::Property(prop) => {
-            prop.value.as_ref().is_some_and(|value| expr(value, this_is_module))
-                || prop.body.as_ref().is_some_and(|entries| body(entries, false, shadowed))
+            prop.value
+                .as_ref()
+                .is_some_and(|value| expr(value, this_is_module))
+                || prop
+                    .body
+                    .as_ref()
+                    .is_some_and(|entries| body(entries, false, shadowed))
                 || prop.type_ann.as_ref().is_some_and(constraints)
         }
         Entry::DynProperty(key, value) | Entry::Predicate(key, value) => {
@@ -372,8 +380,8 @@ fn entry_lets_module_escape(
         }
         Entry::Spread(value) | Entry::Elem(value) => expr(value, this_is_module),
         Entry::ForGenerator(generator) => {
-            let binds_module = generator.val_var == "module"
-                || generator.key_var.as_deref() == Some("module");
+            let binds_module =
+                generator.val_var == "module" || generator.key_var.as_deref() == Some("module");
             expr(&generator.collection, this_is_module)
                 || body(&generator.body, this_is_module, shadowed || binds_module)
         }
@@ -3037,8 +3045,45 @@ fn collect_type_refs(
                     .iter()
                     .map(nm),
             );
-            collect_expr_refs_in(constraint, refs, &constraint_shadows, aliases, definitions);
+            collect_constraint_refs(
+                constraint,
+                refs,
+                shadows,
+                &constraint_shadows,
+                aliases,
+                definitions,
+            );
         }
+    }
+}
+
+/// The names `constraint` reads. The module `local` members a constraint
+/// carries are evaluated where the checked member is, so they read the names
+/// of that scope, `this` included; the constraint itself reads the checked
+/// value's names as its own.
+fn collect_constraint_refs(
+    constraint: &Expr,
+    refs: &mut Names,
+    site: &NameShadows<'_>,
+    checked: &NameShadows<'_>,
+    aliases: Option<&TypeAliases>,
+    definitions: Option<&Definitions>,
+) {
+    match constraint {
+        Expr::Constraint(inner, ..) => {
+            collect_constraint_refs(inner, refs, site, checked, aliases, definitions)
+        }
+        Expr::Binop(BinOp::And, left, right) => {
+            collect_constraint_refs(left, refs, site, checked, aliases, definitions);
+            collect_constraint_refs(right, refs, site, checked, aliases, definitions);
+        }
+        Expr::TemplateLocals(locals, inner) => {
+            for late in locals.late_exprs() {
+                collect_expr_refs_in(late, refs, site, aliases, definitions);
+            }
+            collect_expr_refs_in(inner, refs, checked, aliases, definitions)
+        }
+        _ => collect_expr_refs_in(constraint, refs, checked, aliases, definitions),
     }
 }
 

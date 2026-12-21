@@ -884,7 +884,11 @@ impl Evaluator {
     /// declares (see `OpenModule`).
     /// With them, its `local` properties.
     pub(super) fn open_module_declarations(&self, path: &Path) -> Option<(Body, Vec<Name>)> {
-        let open = self.open_modules.iter().rev().find(|open| open.path == path)?;
+        let open = self
+            .open_modules
+            .iter()
+            .rev()
+            .find(|open| open.path == path)?;
         Some((open.declarations.clone()?, open.locals.clone()))
     }
 

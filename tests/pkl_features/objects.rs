@@ -3459,7 +3459,8 @@ fn class_rejects_undeclared_property_from_when_generator() {
     ] {
         let msg = eval_fails(src);
         assert!(
-            msg.contains("Cannot find property `aprove` in object of type `") && msg.contains("#N`."),
+            msg.contains("Cannot find property `aprove` in object of type `")
+                && msg.contains("#N`."),
             "{src}: {msg}"
         );
     }

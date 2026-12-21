@@ -75,14 +75,63 @@ pub(crate) fn parse_type_name(name: &str) -> Result<TypeExpr> {
 /// (`List<String(ok(this))>` of `List<String(ok(this))>(!isEmpty)`). The
 /// constraints written in its type arguments sit beside `constraint` in the
 /// source, so they resolve where it does: the text holds no module or alias
-/// to say so.
+/// to say so, nor which module `local` members they read as the checked
+/// member's (see [`Expr::TemplateLocals`]): both are `constraint`'s.
 #[cfg(feature = "eval-core")]
 pub(crate) fn parse_constrained_base(base: &str, constraint: &Expr) -> Result<TypeExpr> {
     let mut ty = parse_type_name(base)?;
     if let Some(home @ ConstraintHome::Alias { .. }) = first_constraint_home(constraint) {
         place_constraints(&mut ty, home);
     }
+    if let Some(locals) = first_constraint_locals(constraint) {
+        carry_locals(&mut ty, locals);
+    }
     Ok(ty)
+}
+
+#[cfg(feature = "eval-core")]
+fn first_constraint_locals(expr: &Expr) -> Option<&LocalBindings> {
+    match expr {
+        Expr::TemplateLocals(locals, _) => Some(locals),
+        Expr::Constraint(inner, ..) => first_constraint_locals(inner),
+        Expr::Binop(BinOp::And, left, right) => {
+            first_constraint_locals(left).or_else(|| first_constraint_locals(right))
+        }
+        _ => None,
+    }
+}
+
+/// Make the constraints written in `ty`'s type arguments read `locals`.
+#[cfg(feature = "eval-core")]
+fn carry_locals(ty: &mut TypeExpr, locals: &LocalBindings) {
+    match ty {
+        TypeExpr::Named(_) => {}
+        TypeExpr::Nullable(inner) => carry_locals(inner, locals),
+        TypeExpr::Union(types) | TypeExpr::Generic(_, types) => {
+            for ty in types {
+                carry_locals(ty, locals);
+            }
+        }
+        TypeExpr::Constrained(_, constraint, _) => carry_locals_in_constraint(constraint, locals),
+    }
+}
+
+#[cfg(feature = "eval-core")]
+fn carry_locals_in_constraint(expr: &mut Expr, locals: &LocalBindings) {
+    match expr {
+        Expr::Constraint(inner, ..) => {
+            let read = std::mem::replace(&mut **inner, Expr::Null);
+            **inner = Expr::TemplateLocals(locals.clone(), Box::new(read));
+        }
+        Expr::Binop(BinOp::And, left, right) => {
+            carry_locals_in_constraint(left, locals);
+            carry_locals_in_constraint(right, locals);
+        }
+        _ => {
+            let read = std::mem::replace(expr, Expr::Null);
+            *expr = Expr::TemplateLocals(locals.clone(), Box::new(read));
+        }
+    }
 }
 
 #[cfg(feature = "eval-core")]

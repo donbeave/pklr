@@ -1617,8 +1617,13 @@ impl Evaluator {
                     _ => None,
                 };
                 let inherited = reused.as_ref().unwrap_or(inherited);
-                let composed =
-                    compose_amended_object(inherited, prop, None, type_sites.get(&prop.name), &scope);
+                let composed = compose_amended_object(
+                    inherited,
+                    prop,
+                    None,
+                    type_sites.get(&prop.name),
+                    &scope,
+                );
                 composed.value.is_some().then_some(composed)
             })
             .collect();

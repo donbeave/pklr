@@ -1082,11 +1082,17 @@ impl Scope {
                 continue;
             }
             if let Some(method) = self.callable(&name) {
-                hidden.insert(name, Value::List(ListValue::new(ListKind::List, vec![value, method])));
+                hidden.insert(
+                    name,
+                    Value::List(ListValue::new(ListKind::List, vec![value, method])),
+                );
             }
         }
         if hidden.len() != before {
-            captured.insert(name_of(HIDDEN_METHODS), Value::Object(Arc::new(hidden), None));
+            captured.insert(
+                name_of(HIDDEN_METHODS),
+                Value::Object(Arc::new(hidden), None),
+            );
         }
     }
 
@@ -1104,7 +1110,12 @@ impl Scope {
     }
 
     /// Bind a parameter whose name a call resolves to `reach`.
-    pub(super) fn declare_value_reaching(&mut self, name: &str, value: Value, reach: Option<Value>) {
+    pub(super) fn declare_value_reaching(
+        &mut self,
+        name: &str,
+        value: Value,
+        reach: Option<Value>,
+    ) {
         self.record_hidden_method(name, &value, reach);
         self.declare(name, value);
     }
@@ -1121,7 +1132,10 @@ impl Scope {
             _ => ObjectMap::default(),
         };
         let pair = vec![value.clone(), reach.unwrap_or(Value::Null)];
-        hidden.insert(name_of(name), Value::List(ListValue::new(ListKind::List, pair)));
+        hidden.insert(
+            name_of(name),
+            Value::List(ListValue::new(ListKind::List, pair)),
+        );
         self.set(HIDDEN_METHODS, Value::Object(Arc::new(hidden), None));
     }
 

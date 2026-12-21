@@ -88,7 +88,10 @@ impl Evaluator {
                 let is_method = self
                     .method_bodies
                     .get(&(Arc::as_ptr(body) as usize))
-                    .is_some_and(|method| std::ptr::eq(method.as_ptr(), Arc::as_ptr(body)) && method.strong_count() > 0);
+                    .is_some_and(|method| {
+                        std::ptr::eq(method.as_ptr(), Arc::as_ptr(body))
+                            && method.strong_count() > 0
+                    });
                 // The body is shared with the AST unless one of the rewrites
                 // below applies to it.
                 let mut body = Arc::clone(body);
@@ -699,25 +702,26 @@ impl Evaluator {
                         if found.is_none()
                             && let Some(path) = source.as_ref().and_then(|s| s.module_path.as_ref())
                             && !self.module_is_open(path)
-                            && let Value::Object(whole, _) = self.whole_module(obj.clone(), depth + 1)?
+                            && let Value::Object(whole, _) =
+                                self.whole_module(obj.clone(), depth + 1)?
                             && let Some(val) = whole.get(field.as_str())
                         {
                             return Ok(val.clone());
                         }
                         let val = found.ok_or_else(|| {
-                                Error::Eval(
-                                    missing_member_error(source, obj_expr, field, scope)
-                                        .unwrap_or_else(|| {
-                                            missing_property_message(
-                                                source,
-                                                obj_expr,
-                                                field,
-                                                scope,
-                                                &self.module_names,
-                                            )
-                                        }),
-                                )
-                            })?;
+                            Error::Eval(
+                                missing_member_error(source, obj_expr, field, scope)
+                                    .unwrap_or_else(|| {
+                                        missing_property_message(
+                                            source,
+                                            obj_expr,
+                                            field,
+                                            scope,
+                                            &self.module_names,
+                                        )
+                                    }),
+                            )
+                        })?;
                         self.warn_if_deprecated_access(source, field);
                         Ok(val)
                     }

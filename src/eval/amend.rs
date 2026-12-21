@@ -677,6 +677,9 @@ impl Evaluator {
         let mut type_failures = IndexMap::new();
         let mut mistyped_overrides = IndexMap::new();
         let mut newly_mistyped = IndexMap::new();
+        // A module's members are read through `this` and `module`, which are
+        // the amended module here, not the one the type was declared in.
+        let amended_module = result.clone();
         if let Value::Object(map, source) = &result {
             let mut member_scopes: Vec<((usize, usize), Scope)> = Vec::new();
             for entry in base_entries.iter() {
@@ -764,6 +767,10 @@ impl Evaluator {
                     })
                 };
                 let add_members = |members: &mut Scope| {
+                    if owner.is_module() {
+                        members.set("this", amended_module.clone());
+                        members.set("module", amended_module.clone());
+                    }
                     if let Some(source) = source {
                         let object_scope = source.scope();
                         for name in &source.evaluated_properties {
@@ -1035,7 +1042,9 @@ impl Evaluator {
                 Ok(Value::Object(map, Some(Arc::new(new_src))))
             }
             // An amended module is still an instance of the module's class.
-            (None, Value::Object(map, Some(src))) if base_source.is_module() && !src.is_module() => {
+            (None, Value::Object(map, Some(src)))
+                if base_source.is_module() && !src.is_module() =>
+            {
                 let mut new_src = Arc::unwrap_or_clone(src);
                 new_src.module = base_source.module.clone();
                 Ok(Value::Object(map, Some(Arc::new(new_src))))
@@ -1474,7 +1483,11 @@ impl Evaluator {
             // declares, in its scope as the value captured it. Pkl reads
             // such an amendment's members lazily; here one that amends the
             // module again from within is a cycle, which fails that member.
-            if self.amending_open_modules.iter().any(|open| **open == **path) {
+            if self
+                .amending_open_modules
+                .iter()
+                .any(|open| **open == **path)
+            {
                 return Err(Error::Eval(format!(
                     "Cannot amend module `{}` while it is being evaluated: its import is circular.",
                     path.display()
@@ -2205,13 +2218,21 @@ fn check_amendment_body(
         return Ok(());
     }
     check_no_elements(base, entries)?;
-    check_new_members(Some(base_map), base, assigned_properties(entries), module_names)
+    check_new_members(
+        Some(base_map),
+        base,
+        assigned_properties(entries),
+        module_names,
+    )
 }
 
 /// Whether `source` is of a `pkl:base` class whose members pklr does not
 /// declare in Pkl source.
 fn is_native_base_class(source: &ObjectSource) -> bool {
-    source.type_identity.as_deref().is_some_and(|identity| !declared_identity(identity))
+    source
+        .type_identity
+        .as_deref()
+        .is_some_and(|identity| !declared_identity(identity))
 }
 
 /// Whether the class `identity` names is declared in Pkl source: any class
@@ -2268,7 +2289,10 @@ fn declares_members(source: &ObjectSource) -> bool {
         && matches!(source.kind, ObjectKind::Object | ObjectKind::Class)
         && !source.parent_type_names.iter().any(|n| n == "module")
         && !is_native_base_class(source)
-        && source.parent_type_identities.iter().all(|id| declared_identity(id))
+        && source
+            .parent_type_identities
+            .iter()
+            .all(|id| declared_identity(id))
 }
 
 /// Whether typed object `source` declares or holds property `name`.
@@ -2278,7 +2302,10 @@ fn declares(source: &ObjectSource, name: &str) -> bool {
             if &*prop.name == name
                 && !prop.is_method
                 && !has_modifier(&prop.modifiers, Modifier::Local))
-    }) || source.evaluated_properties.iter().any(|evaluated| &**evaluated == name)
+    }) || source
+        .evaluated_properties
+        .iter()
+        .any(|evaluated| &**evaluated == name)
         || source.hidden_members.contains(name)
         || (source.is_module() && name == "output")
 }
@@ -3345,7 +3372,7 @@ fn shadow_type_reads(ty: &TypeExpr, shadowed: &[(Name, LocalBinding)]) -> Option
     match ty {
         TypeExpr::Constrained(base, constraint, form) => {
             let mut refs = HashSet::default();
-            collect_expr_refs(constraint, &mut refs, &HashSet::default());
+            collect_constraint_reads(ty, &mut refs);
             let seen = read_bindings(shadowed, refs);
             if seen.is_empty() {
                 return None;
@@ -3367,6 +3394,33 @@ fn shadow_type_reads(ty: &TypeExpr, shadowed: &[(Name, LocalBinding)]) -> Option
             shadow_type_list(args, shadowed).map(|args| TypeExpr::Generic(name.clone(), args))
         }
         _ => None,
+    }
+}
+
+/// The names the constraints of `ty` read, those of a constrained type's base
+/// included: they read the bindings its constraint carries (see
+/// `parse_constrained_base`).
+fn collect_constraint_reads(ty: &TypeExpr, refs: &mut HashSet<Name>) {
+    for constraint in ty.constraints() {
+        collect_expr_refs(constraint, refs, &HashSet::default());
+    }
+    let mut pending = vec![ty.clone()];
+    while let Some(ty) = pending.pop() {
+        match ty {
+            TypeExpr::Named(_) => {}
+            TypeExpr::Nullable(inner) => pending.push(*inner),
+            TypeExpr::Union(types) | TypeExpr::Generic(_, types) => pending.extend(types),
+            TypeExpr::Constrained(base, _, form) => {
+                if form == crate::parser::BaseForm::Text
+                    && let Ok(base) = crate::parser::parse_type_name(&base)
+                {
+                    for constraint in base.constraints() {
+                        collect_expr_refs(constraint, refs, &HashSet::default());
+                    }
+                    pending.push(base);
+                }
+            }
+        }
     }
 }
 

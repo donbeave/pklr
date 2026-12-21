@@ -2872,9 +2872,7 @@ pub(super) fn bind_outer(
     outer_map.shift_remove("this");
     // The evaluator's own bindings (saved import identities, the module's
     // class, method markers) are no member of `outer`.
-    outer_map.retain(|name, _| {
-        !name.starts_with('\0') || crate::eval::render::is_entry_key(name)
-    });
+    outer_map.retain(|name, _| !name.starts_with('\0') || crate::eval::render::is_entry_key(name));
     for name in unused_this_aliases {
         outer_map.shift_remove(&**name);
     }

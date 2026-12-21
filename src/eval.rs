@@ -15,8 +15,8 @@ use crate::parser::{
     Modifier, Module, Property, StringInterpPart, UnOp,
 };
 use crate::value::{
-    CapturedScope, ListKind, ListValue, NameSet, ObjectKind, ObjectMap, ObjectSource,
-    ModuleIdentity, PoisonedMember, ScopeMap, TypeAliasMap, Value,
+    CapturedScope, ListKind, ListValue, ModuleIdentity, NameSet, ObjectKind, ObjectMap,
+    ObjectSource, PoisonedMember, ScopeMap, TypeAliasMap, Value,
 };
 
 mod amend;

@@ -1253,8 +1253,22 @@ impl Evaluator {
                     // An alias's constraint reads the names of the module that
                     // declares the alias, not those where the value is.
                     let home_scope = self.constraint_home_scope(home, scope);
-                    let constraint_scope = match &home_scope {
-                        Some(home_scope) => constraint_scope_for(home_scope, val),
+                    // The module `local` members a constraint reads are members
+                    // of the receiver: they are evaluated where the checked
+                    // member is, with `this` the receiver, not the value.
+                    let (constraint, local_scope) = match constraint {
+                        Expr::TemplateLocals(locals, inner) => (
+                            &**inner,
+                            Some(self.template_scope(
+                                locals,
+                                home_scope.as_ref().unwrap_or(scope),
+                                depth + 1,
+                            )?),
+                        ),
+                        _ => (constraint, None),
+                    };
+                    let constraint_scope = match local_scope.as_ref().or(home_scope.as_ref()) {
+                        Some(outer) => constraint_scope_for(outer, val),
                         // Built once for the constraints written at the site.
                         None => site_scope
                             .get_or_insert_with(|| constraint_scope_for(scope, val))
@@ -1275,8 +1289,11 @@ impl Evaluator {
                     if matches!(result, Value::Bool(false))
                         && let Some(leaked) = leak.take()
                     {
-                        let retry_scope =
-                            constraint_scope_for(home_scope.as_ref().unwrap_or(scope), &leaked);
+                        let outer = local_scope
+                            .as_ref()
+                            .or(home_scope.as_ref())
+                            .unwrap_or(scope);
+                        let retry_scope = constraint_scope_for(outer, &leaked);
                         self.constraint_nesting += 1;
                         let retry = self.eval_expr(constraint, &retry_scope, depth + 1);
                         self.constraint_nesting -= 1;

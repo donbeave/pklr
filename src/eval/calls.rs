@@ -450,7 +450,9 @@ impl Evaluator {
                 .iter()
                 .map(|param| match map.get(param.as_str()) {
                     Some(method @ Value::Lambda(..))
-                        if source.as_deref().is_some_and(|src| super::types::is_method(src, param)) =>
+                        if source
+                            .as_deref()
+                            .is_some_and(|src| super::types::is_method(src, param)) =>
                     {
                         Some(method.clone())
                     }
@@ -797,7 +799,9 @@ impl Evaluator {
             // Only a `Map` and a `Mapping` have keys to look up.
             (Value::Object(map, source), "containsKey")
                 if is_map_receiver(source.as_deref())
-                    || source.as_ref().is_some_and(|s| s.kind == ObjectKind::Mapping) =>
+                    || source
+                        .as_ref()
+                        .is_some_and(|s| s.kind == ObjectKind::Mapping) =>
             {
                 let key = args.first().and_then(|v| v.as_str()).unwrap_or("");
                 Ok(Some(Value::Bool(map.contains_key(key))))
@@ -863,8 +867,7 @@ impl Evaluator {
                 Ok(Some(Value::Object(Arc::new(result), None)))
             }
             // A `Dynamic`'s elements, which it has besides its members.
-            (Value::Object(_, Some(source)), "toList") if source.is_dynamic() =>
-            {
+            (Value::Object(_, Some(source)), "toList") if source.is_dynamic() => {
                 Ok(Some(Value::List(source.elements.clone().into())))
             }
             (
@@ -1491,9 +1494,7 @@ impl Evaluator {
 fn member_signature<'a>(obj: &'a Value, method: &str) -> Option<Signature<'a>> {
     match obj {
         Value::Object(map, _) => match map.get(method) {
-            Some(Value::Lambda(params, body, captured)) => {
-                Some((&params[..], &**body, captured))
-            }
+            Some(Value::Lambda(params, body, captured)) => Some((&params[..], &**body, captured)),
             _ => None,
         },
         _ => None,
@@ -1548,8 +1549,7 @@ impl Evaluator {
             });
             evaled.push(match expected {
                 Some((ty, captured)) => {
-                    let type_scope =
-                        callee_scope.get_or_insert_with(|| Scope::for_call(captured));
+                    let type_scope = callee_scope.get_or_insert_with(|| Scope::for_call(captured));
                     self.eval_expecting(arg, ty, scope, &type_scope.clone(), depth + 1)?
                 }
                 None => self.eval_expr(arg, scope, depth + 1)?,
