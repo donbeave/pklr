@@ -50,6 +50,7 @@ const OPEN: &[&str] = &[
     "gap13_s2_chain_constrained",
     "gap13_s2_chain_forward",
     "gap13_s2_self_listing_amended",
+    "r10_self_amend_twice",
 ];
 
 macro_rules! cases {
@@ -687,6 +688,14 @@ cases!(
     r10_f2_amends_local_this,
     r10_f2_import_module_read,
     r10_f2_generic_local_outer,
+    r10_self_amend_local_module,
+    r10_self_amend_local_this,
+    r10_self_amend_local_constraint,
+    r10_self_amend_local_listing,
+    r10_self_amend_local_import,
+    r10_self_amend_local_body,
+    r10_self_amend_local_body_import,
+    r10_self_amend_inherited_body,
     r10_typed_members_empty_module,
     r10_typed_members_generator,
     r10_typed_members_import_element,

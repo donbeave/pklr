@@ -1122,10 +1122,11 @@ impl Scope {
 
     fn record_hidden_method(&mut self, name: &str, value: &Value, reach: Option<Value>) {
         // A binding that is no function and hides none changes no call.
-        if reach.is_none() && !matches!(value, Value::Lambda(..)) {
-            if self.hidden_method(name).is_none() {
-                return;
-            }
+        if reach.is_none()
+            && !matches!(value, Value::Lambda(..))
+            && self.hidden_method(name).is_none()
+        {
+            return;
         }
         let mut hidden = match self.get(HIDDEN_METHODS) {
             Some(Value::Object(hidden, _)) => (**hidden).clone(),

@@ -1327,22 +1327,40 @@ impl Evaluator {
         // amends it completes it first (`whole_module`), or rebuilds it from
         // these declarations while the module is open.
         {
-            let mut declared: IndexMap<Name, Entry> = IndexMap::new();
-            let mut locals = Vec::new();
-            for prop in declarations.clone() {
-                if !prop.is_method && has_modifier(&prop.modifiers, Modifier::Local) {
-                    locals.push(prop.name.clone());
-                }
-                // Its methods are declared too: one may come after the
-                // member that amends the module.
-                if prop.is_method || !has_modifier(&prop.modifiers, Modifier::Local) {
-                    let prop = Arc::new(prop.clone());
-                    declared.shift_remove(&prop.name);
-                    declared.insert(prop.name.clone(), Entry::Property(prop));
-                }
-            }
+            // Its members are composed as the late pass below composes them
+            // for a module that amends this one: an inherited member with the
+            // body that amends it, and each reading the `local`s as the
+            // amended module has them. Its methods are declared too, its
+            // `local` ones included: one may come after the member that
+            // amends the module.
+            let (members, _) = compose_module_members(
+                module,
+                late_inherited_properties
+                    .iter()
+                    .map(|prop| (prop, true))
+                    .chain(body.iter().filter_map(|entry| match entry {
+                        Entry::Property(prop)
+                            if prop.is_method
+                                || !has_modifier(&prop.modifiers, Modifier::Local) =>
+                        {
+                            Some((prop, false))
+                        }
+                        _ => None,
+                    })),
+                &late_inherited_properties,
+                body,
+                &scope,
+                &type_sites,
+                super_bound,
+            );
+            let declared: Vec<Entry> = members.into_values().map(Entry::Property).collect();
+            let locals: Vec<Name> = declarations
+                .clone()
+                .filter(|prop| !prop.is_method && has_modifier(&prop.modifiers, Modifier::Local))
+                .map(|prop| prop.name.clone())
+                .collect();
             if let Some(open) = self.open_modules.last_mut() {
-                open.declarations = Some(Arc::new(declared.into_values().collect()));
+                open.declarations = Some(Arc::new(declared));
                 open.locals = locals;
             }
             // It is an instance of the module's class, as the finished
@@ -1895,76 +1913,26 @@ impl Evaluator {
                 parent: inherited_annotations,
             }))
         };
-        let mut effective_late_properties = IndexMap::new();
-        let amendable: HashSet<Name> = late_inherited_properties
-            .iter()
-            .map(|prop| &**prop)
-            .chain(body.iter().filter_map(|entry| match entry {
-                Entry::Property(prop) => Some(&**prop),
-                _ => None,
-            }))
-            .filter(|prop| !has_modifier(&prop.modifiers, Modifier::Local))
-            .map(|prop| prop.name.clone())
-            .collect();
-        let locals = module_local_bindings(module, &scope, &amendable);
-        let template_locals = (!locals.is_empty()).then(|| LocalBindings(Arc::new(locals.clone())));
-        for (prop, inherited) in late_inherited_properties
-            .iter()
-            .map(|prop| (prop, true))
-            .chain(body.iter().filter_map(|entry| match entry {
-                Entry::Property(prop)
-                    if !has_modifier(&prop.modifiers, Modifier::Local)
-                        && &*prop.name != "output" =>
-                {
-                    Some((prop, false))
-                }
-                _ => None,
-            }))
-        {
-            let locals = (!inherited).then_some(template_locals.as_ref()).flatten();
-            let own;
-            let prop = match locals {
-                Some(locals) => {
-                    own = with_type_locals(prop, locals);
-                    &own
-                }
-                None => prop,
-            };
-            let prop = match effective_late_properties.get(&prop.name) {
-                Some(base) => {
-                    compose_amended_object(base, prop, locals, type_sites.get(&prop.name), &scope)
-                }
-                None => match (&prop.value, locals) {
-                    (Some(value), Some(_)) => Arc::new(Property {
-                        value: Some(with_template_locals(locals, prop, value.clone())),
-                        ..(**prop).clone()
-                    }),
-                    _ => prop.clone(),
-                },
-            };
-            // `super` in this module's own member is its base, whichever
-            // module re-evaluates the member later.
-            let prop = match (&prop.value, scope.get("super")) {
-                (Some(value), Some(base))
-                    if !inherited
-                        && super_bound
-                        && matches!(base, Value::Object(..))
-                        && !effective_late_properties.contains_key(&prop.name)
-                        && property_reads_module_super(&prop) =>
-                {
-                    let bindings = LocalBindings(Arc::new(vec![(
-                        nm("super"),
-                        LocalBinding::Value(base.clone()),
-                    )]));
-                    Arc::new(Property {
-                        value: Some(Expr::TemplateLocals(bindings, Box::new(value.clone()))),
-                        ..(*prop).clone()
-                    })
-                }
-                _ => prop,
-            };
-            effective_late_properties.insert(prop.name.clone(), prop);
-        }
+        let (effective_late_properties, locals) = compose_module_members(
+            module,
+            late_inherited_properties
+                .iter()
+                .map(|prop| (prop, true))
+                .chain(body.iter().filter_map(|entry| match entry {
+                    Entry::Property(prop)
+                        if !has_modifier(&prop.modifiers, Modifier::Local)
+                            && &*prop.name != "output" =>
+                    {
+                        Some((prop, false))
+                    }
+                    _ => None,
+                })),
+            &late_inherited_properties,
+            body,
+            &scope,
+            &type_sites,
+            super_bound,
+        );
         let own_scope = scope.without_amender_layer();
         // An imported module is amended as a class instance is: its members
         // are evaluated again, with their declared types. One evaluated for
@@ -4958,4 +4926,97 @@ fn collect_method_bodies_in(expr: &Expr, out: &mut HashMap<usize, std::sync::Wea
         }
         _ => {}
     }
+}
+
+/// A module's members as `compose_module_members` composes them, by name,
+/// and the module's `local`s they read.
+type ComposedMembers = (IndexMap<Name, Arc<Property>>, Vec<(Name, LocalBinding)>);
+
+/// The members of `module` as a module that amends it evaluates them again:
+/// `members` in order, each inherited one (`true`) composed with the body of
+/// the module's own member of that name, and each own member reading the
+/// module's `local`s as the amended module has them, which are returned too.
+/// `super` in an own member stays this module's base.
+fn compose_module_members<'a>(
+    module: &Module,
+    members: impl Iterator<Item = (&'a Arc<Property>, bool)>,
+    inherited: &[Arc<Property>],
+    body: &Body,
+    scope: &Scope,
+    type_sites: &HashMap<Name, Scope>,
+    super_bound: bool,
+) -> ComposedMembers {
+    let amendable: HashSet<Name> = inherited
+        .iter()
+        .map(|prop| &**prop)
+        .chain(body.iter().filter_map(|entry| match entry {
+            Entry::Property(prop) => Some(&**prop),
+            _ => None,
+        }))
+        .filter(|prop| !has_modifier(&prop.modifiers, Modifier::Local))
+        .map(|prop| prop.name.clone())
+        .collect();
+    let locals = module_local_bindings(module, scope, &amendable);
+    let template_locals = (!locals.is_empty()).then(|| LocalBindings(Arc::new(locals.clone())));
+    let mut composed: IndexMap<Name, Arc<Property>> = IndexMap::new();
+    for (prop, inherited) in members {
+        let locals = (!inherited).then_some(template_locals.as_ref()).flatten();
+        let own;
+        let prop = match locals {
+            Some(locals) => {
+                own = with_type_locals(prop, locals);
+                &own
+            }
+            None => prop,
+        };
+        let prop = match composed.get(&prop.name) {
+            Some(base) => {
+                compose_amended_object(base, prop, locals, type_sites.get(&prop.name), scope)
+            }
+            None => match (&prop.value, &prop.body, locals) {
+                (Some(value), _, Some(_)) => Arc::new(Property {
+                    value: Some(with_template_locals(locals, prop, value.clone())),
+                    ..(**prop).clone()
+                }),
+                // A member written as a body amends a new `Dynamic`; one
+                // that reads a `local` is built from that expression, so the
+                // local is read as the amended module has it.
+                (None, Some(body), Some(_)) if !prop.is_method => {
+                    let value = Expr::New(None, body.clone(), Vec::new());
+                    match with_template_locals(locals, prop, value) {
+                        value @ Expr::TemplateLocals(..) => Arc::new(Property {
+                            value: Some(value),
+                            body: None,
+                            ..(**prop).clone()
+                        }),
+                        _ => prop.clone(),
+                    }
+                }
+                _ => prop.clone(),
+            },
+        };
+        // `super` in this module's own member is its base, whichever
+        // module re-evaluates the member later.
+        let prop = match (&prop.value, scope.get("super")) {
+            (Some(value), Some(base))
+                if !inherited
+                    && super_bound
+                    && matches!(base, Value::Object(..))
+                    && !composed.contains_key(&prop.name)
+                    && property_reads_module_super(&prop) =>
+            {
+                let bindings = LocalBindings(Arc::new(vec![(
+                    nm("super"),
+                    LocalBinding::Value(base.clone()),
+                )]));
+                Arc::new(Property {
+                    value: Some(Expr::TemplateLocals(bindings, Box::new(value.clone()))),
+                    ..(*prop).clone()
+                })
+            }
+            _ => prop,
+        };
+        composed.insert(prop.name.clone(), prop);
+    }
+    (composed, locals)
 }

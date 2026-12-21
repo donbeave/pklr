@@ -1,0 +1,4 @@
+lim = 10
+local bound = lim
+y = bound
+helper = (module) { lim = 3 }.y

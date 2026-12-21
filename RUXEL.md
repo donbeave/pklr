@@ -52,7 +52,11 @@ Each path reached a result in round 9. Round 10 gives them one place:
   an import in a cycle) is rebuilt from what it declares
   (`open_module_declarations`): its typed members are checked, its methods
   and locals are bound, and a local that is not settled yet is a deferred
-  "Circular reference" failure.
+  "Circular reference" failure. Its members are composed by the function
+  that composes them for a module amending it (`compose_module_members`,
+  `src/eval/module.rs`): an inherited member keeps the body that amends it,
+  and an own member, one written as a body too, reads the module's `local`s
+  as the amended module has them.
 - An amendment may add only members its base declares
   (`check_new_members`/`check_amendment_body`, `src/eval/amend.rs`), the same
   rule for properties, generators and spreads, for a module and for a class
@@ -96,10 +100,11 @@ describes them.
 - `gap02_lambda_before_method`, `gap07_mutual`: a lambda that calls a method
   of its class before the property; mutually recursive local functions.
 - `gap08_type_any`: `new Any {}` is accepted.
-- `(module) { ... }` and `(this) { ... }` in the module that is being
-  evaluated (the main module, or an imported one amending its own `module`)
-  skip the constraints of its typed members. A module value that an importer
-  reads (`lib.me`) is loaded whole when amended, so its constraints hold.
+- `r10_self_amend_twice`: `((module) { lim = 3 }) { lim = 4 }.y` in the
+  module being evaluated fails with "Cannot find property `y`" where Pkl
+  gives 4. The copy of the in-flight module evaluates its members at once,
+  and this member amends the copy while it is being built; Pkl never reads
+  that member. An error, not a wrong value.
 - `gap13_s2_self_listing_amended`: an imported module's member that reads
   itself (a Listing `x = new Listing { k; x[0] + 1 }`, a Mapping, a body
   `x { a = k; b = x.a + 1 }`, a member that reads such a member) keeps its

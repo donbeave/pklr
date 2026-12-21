@@ -1,0 +1,4 @@
+lim = 10
+local bound = lim
+x: Int(this < bound) = 5
+bad = (module) { lim = 3 }.x

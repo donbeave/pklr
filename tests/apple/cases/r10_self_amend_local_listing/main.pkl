@@ -1,0 +1,5 @@
+lim = 10
+local bound = lim * 2
+local twice = bound + 1
+ys: Listing<Int> = new { bound; twice }
+bad = (module) { lim = 3 }.ys

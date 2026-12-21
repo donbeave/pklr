@@ -1,0 +1,3 @@
+lim = 10
+y = lim
+bad = ((module) { lim = 3 }) { lim = 4 }.y

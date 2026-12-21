@@ -1,0 +1,3 @@
+import "lib.pkl"
+bad = (lib) { lim = 3 }.obj
+viaHelper = lib.helper

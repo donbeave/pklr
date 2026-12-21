@@ -1,0 +1,3 @@
+amends "base.pkl"
+obj { b = 2 }
+bad = (module) {}.obj

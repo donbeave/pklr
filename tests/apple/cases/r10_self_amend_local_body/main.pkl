@@ -1,0 +1,4 @@
+lim = 10
+local bound = lim
+obj { v = bound; w = 1 }
+bad = (module) { lim = 3 }.obj
