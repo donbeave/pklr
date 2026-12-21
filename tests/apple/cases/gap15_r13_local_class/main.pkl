@@ -1,0 +1,3 @@
+amends "b.pkl"
+local class C { z: Int = 7 }
+x { b = new C {}.z }

@@ -1,0 +1,3 @@
+amends "b.pkl"
+local C = 42
+xs { new { b = C } }

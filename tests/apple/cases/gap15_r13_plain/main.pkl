@@ -1,0 +1,2 @@
+amends "b.pkl"
+x { b = 42 }

@@ -1,0 +1,2 @@
+amends "a.pkl"
+xs { new { a = 10 } }

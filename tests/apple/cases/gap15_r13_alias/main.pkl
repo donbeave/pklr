@@ -1,0 +1,3 @@
+amends "b.pkl"
+local typealias C = Int
+x { b = 5 as C }

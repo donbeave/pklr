@@ -587,5 +587,10 @@ cases!(
     gap15_r24_alias,
     gap15_r24_direct,
     gap15_r24_same_name,
+    gap15_r13_shadow,
+    gap15_r13_value,
+    gap15_r13_local_class,
+    gap15_r13_listing,
+    gap15_r13_plain,
     gap15_r24_mapping,
 );

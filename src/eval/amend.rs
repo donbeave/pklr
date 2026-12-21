@@ -2509,6 +2509,21 @@ pub(super) fn with_template_locals(
     }
 }
 
+/// Wrap `expr`, which builds the class `ty` names, so it reads the names of
+/// `bindings` as the module that declared the type did.
+fn with_type_names(bindings: &[(Name, LocalBinding)], ty: &TypeExpr, expr: Expr) -> Expr {
+    let kept: Vec<(Name, LocalBinding)> = bindings
+        .iter()
+        .filter(|(name, _)| super::analysis::type_mentions(ty, &**name))
+        .cloned()
+        .collect();
+    if kept.is_empty() {
+        expr
+    } else {
+        Expr::TemplateLocals(LocalBindings(Arc::new(kept)), Box::new(expr))
+    }
+}
+
 /// `prop` with the constraints of its declared type reading `locals`, the
 /// `local` members of its module that follow the amended members. A constraint
 /// is checked where the amendment is, which cannot see those members.
@@ -2712,11 +2727,15 @@ pub(super) fn rebuild_layers(expr: &Expr, blank: &dyn Fn(&Body) -> Body) -> Expr
 ///
 /// `locals` are the `local` members of the module declaring `prop`, which its
 /// body keeps reading even where an amending module declares the same names.
-/// `scope` resolves the type aliases of the member's declared type.
+/// `inherited_names` are the names this module declares again, with what its
+/// base meant by them: the class an inherited member is declared with is
+/// built as the base reads it. `scope` resolves the type aliases of the
+/// member's declared type.
 pub(super) fn compose_amended_object(
     inherited: &Arc<Property>,
     prop: &Arc<Property>,
     locals: Option<&LocalBindings>,
+    inherited_names: &[(Name, LocalBinding)],
     scope: &Scope,
 ) -> Arc<Property> {
     if let (None, Some(earlier), Some(body), None) =
@@ -2734,9 +2753,11 @@ pub(super) fn compose_amended_object(
         // class to build: the body amends its default (null) into a
         // `Dynamic`, as it does when the member is evaluated in place.
         let base = match &inherited.type_ann {
-            Some(ty) if super::types::inferred_new_type(ty, scope, 0).is_ok() => {
-                Expr::InferredNew(ty.clone(), earlier.clone())
-            }
+            Some(ty) if super::types::inferred_new_type(ty, scope, 0).is_ok() => with_type_names(
+                inherited_names,
+                ty,
+                Expr::InferredNew(ty.clone(), earlier.clone()),
+            ),
             _ => Expr::New(None, earlier.clone(), Vec::new()),
         };
         let overlay = with_template_locals(locals, prop, Expr::ObjectBody(body.clone()));
@@ -2792,7 +2813,7 @@ pub(super) fn compose_amended_object(
             parser::rewrite_untyped_result_new(&mut typed, &mut |entries| {
                 Expr::InferredNew(ty.clone(), entries)
             });
-            typed
+            with_type_names(inherited_names, ty, typed)
         }
         Some(_) => base.clone(),
     };

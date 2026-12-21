@@ -891,15 +891,15 @@ impl Evaluator {
         module: &Module,
         path: &Path,
         late_inherited: &mut [Arc<Property>],
-    ) {
+    ) -> Vec<(Name, LocalBinding)> {
         if late_inherited.is_empty() {
-            return;
+            return Vec::new();
         }
         let Some(base_path) = self.parent_module_key(module, path) else {
-            return;
+            return Vec::new();
         };
         let Some(base) = self.module_scopes.get(&base_path) else {
-            return;
+            return Vec::new();
         };
         let mut shadowed: Vec<(Name, LocalBinding)> = Vec::new();
         for entry in module.body.iter() {
@@ -953,9 +953,6 @@ impl Evaluator {
         }
         // Last, so late ones read the bindings above.
         shadowed.extend(base.locals.iter().cloned());
-        if shadowed.is_empty() {
-            return;
-        }
         for prop in late_inherited.iter_mut() {
             if let Entry::Property(wrapped) =
                 shadow_local_reads(&Entry::Property(prop.clone()), &shadowed)
@@ -963,6 +960,7 @@ impl Evaluator {
                 *prop = wrapped;
             }
         }
+        shadowed
     }
 
     /// The member view a derived module exposes through `super`.
@@ -1177,7 +1175,8 @@ impl Evaluator {
             mut super_members,
             super_name,
         } = base;
-        self.shadow_inherited_locals(module, path, &mut late_inherited_properties);
+        let inherited_names =
+            self.shadow_inherited_locals(module, path, &mut late_inherited_properties);
 
         if (module.amends.is_some() || module.extends.is_some()) && super_members.is_none() {
             super_members = Some(base_obj.clone());
@@ -1553,7 +1552,8 @@ impl Evaluator {
                     _ => None,
                 };
                 let inherited = reused.as_ref().unwrap_or(inherited);
-                let composed = compose_amended_object(inherited, prop, None, &scope);
+                let composed =
+                    compose_amended_object(inherited, prop, None, &inherited_names, &scope);
                 composed.value.is_some().then_some(composed)
             })
             .collect();
@@ -1879,7 +1879,7 @@ impl Evaluator {
                 None => prop,
             };
             let prop = match effective_late_properties.get(&prop.name) {
-                Some(base) => compose_amended_object(base, prop, locals, &scope),
+                Some(base) => compose_amended_object(base, prop, locals, &inherited_names, &scope),
                 None => match (&prop.value, locals) {
                     (Some(value), Some(_)) => Arc::new(Property {
                         value: Some(with_template_locals(locals, prop, value.clone())),
