@@ -1,0 +1,2 @@
+import "mid.pkl"
+res = (mid.viaLib) { port = -1; secret = "L" }

@@ -1,0 +1,4 @@
+import "lib.pkl"
+local a = (lib.me) { port = -1; secret = "L" }
+port = a.port
+secret = a.secret

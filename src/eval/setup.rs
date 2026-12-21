@@ -176,6 +176,7 @@ impl Evaluator {
             module_arg_used: false,
             env_reads: BTreeMap::new(),
             scoped_imports_in_flight: HashSet::default(),
+            reloaded_modules: HashMap::default(),
             capabilities: Box::new(capabilities),
             cancel: None,
             #[cfg(feature = "package-zip")]
@@ -420,6 +421,7 @@ impl Evaluator {
         self.rendered_member_failed = false;
         self.module_arg_members.clear();
         self.scoped_imports_in_flight.clear();
+        self.reloaded_modules.clear();
         self.converters.clear();
         self.output_props.clear();
         self.module_output = None;

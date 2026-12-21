@@ -1,0 +1,2 @@
+extends "base.pkl"
+ok = (getChild()) { port = 81; secret = "S" }

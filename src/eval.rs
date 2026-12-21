@@ -249,6 +249,8 @@ pub struct Evaluator {
     env_reads: BTreeMap<String, Option<String>>,
     /// Local files currently being evaluated with inherited scope.
     scoped_imports_in_flight: HashSet<PathBuf>,
+    /// Modules evaluated whole to amend a value that kept no entries.
+    reloaded_modules: HashMap<PathBuf, Value>,
     /// Host-provided IO for files, environment, HTTP, packages, and globs.
     capabilities: Box<dyn EvalCapabilities>,
     /// Set from another thread to stop the evaluation (see

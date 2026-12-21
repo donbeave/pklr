@@ -85,7 +85,7 @@ impl Evaluator {
             _ => return None,
         }
         Some(match self.module_with_class(props, scope) {
-            Value::Object(props, None) => Value::Object(props, Some(module_source(None))),
+            Value::Object(props, None) => Value::Object(props, Some(module_source(None, None))),
             with_class => with_class,
         })
     }
@@ -1294,8 +1294,14 @@ impl Evaluator {
             .filter(|prop| declared_hidden(declarations.clone(), &prop.name) == Some(true))
             .map(|prop| prop.name.clone())
             .collect();
-        if !hidden_members.is_empty() {
-            let mut source = Arc::unwrap_or_clone(module_source(None));
+        // The value `module` and `this` hold has no entries to rebuild it
+        // from, so one that amends it must find the module again to check the
+        // types its members declare.
+        let module_path = (depth > 0).then(|| Arc::<Path>::from(path));
+        if !hidden_members.is_empty()
+            || (module_path.is_some() && declarations.clone().any(|prop| prop.type_ann.is_some()))
+        {
+            let mut source = Arc::unwrap_or_clone(module_source(None, module_path));
             source.hidden_members = hidden_members.clone();
             scope.set(
                 MODULE_HIDDEN,
@@ -1928,7 +1934,15 @@ impl Evaluator {
                 .map(|prop| Entry::Property(self.settled_member(prop, &scope, &member_names)))
                 .collect()
         };
+        // A value without entries cannot be amended from them: it records
+        // the module's path, to find the module whole when it is amended.
+        let reloadable = depth > 0
+            && module_entries.is_empty()
+            && effective_late_properties
+                .values()
+                .any(|prop| prop.type_ann.is_some());
         let source = if module_entries.is_empty()
+            && !reloadable
             && deprecated.is_empty()
             && poisoned_members.is_empty()
             && !is_abstract
@@ -1964,6 +1978,7 @@ impl Evaluator {
                 kind: ObjectKind::Object,
                 is_parsed_json: false,
                 is_module: true,
+                module_path: reloadable.then(|| Arc::from(path)),
                 prototype: None,
             }))
         };
@@ -4096,10 +4111,13 @@ fn module_snapshot(scope: &Scope, props: &Arc<ObjectMap>) -> Value {
 }
 
 fn module_binding_source(name: &str, namespace: &str) -> Arc<ObjectSource> {
-    module_source(Some(stdlib::module_class_identity(name, namespace)))
+    module_source(Some(stdlib::module_class_identity(name, namespace)), None)
 }
 
-fn module_source(type_identity: Option<String>) -> Arc<ObjectSource> {
+fn module_source(
+    type_identity: Option<String>,
+    module_path: Option<Arc<Path>>,
+) -> Arc<ObjectSource> {
     Arc::new(ObjectSource {
         entries: Vec::new().into(),
         captured: SourceScope::default(),
@@ -4122,6 +4140,7 @@ fn module_source(type_identity: Option<String>) -> Arc<ObjectSource> {
         kind: ObjectKind::Object,
         is_parsed_json: false,
         is_module: true,
+        module_path,
         prototype: None,
     })
 }

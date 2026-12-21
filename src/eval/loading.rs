@@ -838,6 +838,30 @@ impl Evaluator {
         result
     }
 
+    /// The module at `path` evaluated for all its members, whatever an import
+    /// of it already evaluated, or `None` while it is being evaluated.
+    pub(super) fn reload_module_whole(
+        &mut self,
+        path: &Path,
+        depth: usize,
+    ) -> Result<Option<Value>> {
+        let canonical = self.canonicalize_io(path)?;
+        if self.imports_in_flight.contains(&canonical)
+            || self.scoped_imports_in_flight.contains(&canonical)
+        {
+            return Ok(None);
+        }
+        if let Some(whole) = self.reloaded_modules.get(&canonical) {
+            return Ok(Some(whole.clone()));
+        }
+        self.scoped_imports_in_flight.insert(canonical.clone());
+        let result = self.eval_file_inner_with_scope(path, depth, None);
+        self.scoped_imports_in_flight.remove(&canonical);
+        let whole = result?;
+        self.reloaded_modules.insert(canonical, whole.clone());
+        Ok(Some(whole))
+    }
+
     /// The cached value of a local import, counting reads of an in-flight
     /// placeholder.
     pub(super) fn cached_import(&mut self, canonical: &Path) -> Option<Value> {

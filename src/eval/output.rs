@@ -1263,6 +1263,7 @@ fn module_object(
         kind: crate::value::ObjectKind::Object,
         is_parsed_json: false,
         is_module: false,
+        module_path: None,
         prototype: None,
     };
     Value::Object(Arc::clone(map), Some(Arc::new(source)))

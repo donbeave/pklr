@@ -1,0 +1,3 @@
+extends "base.pkl"
+port: Int(this > 0) = 80
+hidden secret: String = "TOPSECRET"

@@ -1,0 +1,3 @@
+import "lib.pkl"
+local a = (lib.me) { port = 21 }
+r = a.twice()

@@ -1,0 +1,5 @@
+import "lib.pkl"
+local a = (lib.me) { port = 5 }
+local b = (lib.me) { port = -2 }
+r1 = a.port
+r2 = b.port

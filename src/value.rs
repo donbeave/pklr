@@ -422,6 +422,12 @@ pub struct ObjectSource {
     /// entries; a `Dynamic` or `Mapping` entry that holds a class is data even
     /// when its key matches the class's name.
     pub(crate) is_module: bool,
+    /// For a module imported by path, the key its evaluated scope is saved
+    /// under. A module value whose source holds no entries (it was evaluated
+    /// for some of its fields, or while a module it inherits was unfinished)
+    /// cannot be amended from them: the amendment loads the module whole
+    /// from this path, so the types of its members are checked.
+    pub(crate) module_path: Option<Arc<std::path::Path>>,
     /// For an instance of a class, the class's default object. An untyped
     /// `new { ... }` assigned to one of the instance's properties amends the
     /// class default of that property, not the receiver's current value.
@@ -1897,6 +1903,7 @@ mod same_data_tests {
             kind: ObjectKind::Object,
             is_parsed_json: false,
             is_module: false,
+            module_path: None,
             prototype: None,
         };
         Value::Object(Arc::new(map), Some(Arc::new(source)))

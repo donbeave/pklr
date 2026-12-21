@@ -1,0 +1,3 @@
+port: Int(this > 0) = 80
+me = module
+function twice() = port * 2

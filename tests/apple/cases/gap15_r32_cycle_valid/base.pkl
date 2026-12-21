@@ -1,0 +1,3 @@
+open module base
+import "child.pkl"
+function getChild() = child

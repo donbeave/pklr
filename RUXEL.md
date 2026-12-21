@@ -39,6 +39,10 @@ describes them.
   that calls a method of its class before the property; mutually recursive
   local functions; `Any` as a parameter type.
 - `gap01_module_member_in_amended_object`, `gap01_typed_object_local`.
+- `(module) { ... }` and `(this) { ... }` in the module that is being
+  evaluated (the main module, or an imported one amending its own `module`)
+  skip the constraints of its typed members. A module value that an importer
+  reads (`lib.me`) is loaded whole when amended, so its constraints hold.
 - `gap13_s2_self_listing_amended`: an imported module's member that reads
   itself (a Listing `x = new Listing { k; x[0] + 1 }`, a Mapping, a body
   `x { a = k; b = x.a + 1 }`, a member that reads such a member) keeps its

@@ -732,6 +732,7 @@ pub(super) fn mapping_source() -> ObjectSource {
         kind: ObjectKind::Mapping,
         is_parsed_json: false,
         is_module: false,
+        module_path: None,
         prototype: None,
     }
 }
@@ -1617,6 +1618,7 @@ impl Evaluator {
                                         kind: ObjectKind::Object,
                                         is_parsed_json: false,
                                         is_module: false,
+                                        module_path: None,
                                         prototype: None,
                                     },
                                 };

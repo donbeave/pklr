@@ -356,6 +356,7 @@ impl Evaluator {
                             kind: ObjectKind::Mapping,
                             is_parsed_json: false,
                             is_module: false,
+                            module_path: None,
                             prototype: None,
                         };
                         Ok(Value::Object(Arc::new(map), Some(Arc::new(source))))
@@ -508,6 +509,7 @@ impl Evaluator {
                                         kind: ObjectKind::Object,
                                         is_parsed_json: false,
                                         is_module: false,
+                                        module_path: None,
                                         prototype: None,
                                     }
                                 };
@@ -554,6 +556,7 @@ impl Evaluator {
                                 kind: ObjectKind::Object,
                                 is_parsed_json: false,
                                 is_module: false,
+                                module_path: None,
                                 prototype: None,
                             };
                             if let Value::Object(overlay_map, overlay_src) = &overlay {
