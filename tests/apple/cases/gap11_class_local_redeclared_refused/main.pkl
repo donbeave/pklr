@@ -1,0 +1,10 @@
+class C {
+  lim: Int = 3
+  local twice = lim * 2
+  p: Int(this < twice)
+}
+x = new C {
+  local twice = 1
+  lim = 10
+  p = 25
+}

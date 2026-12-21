@@ -1,0 +1,12 @@
+{
+  "obj": {
+    "inA": [
+      true,
+      false
+    ],
+    "inB": [
+      false,
+      true
+    ]
+  }
+}

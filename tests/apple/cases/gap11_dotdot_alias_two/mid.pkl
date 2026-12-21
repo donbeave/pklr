@@ -1,0 +1,3 @@
+module mid
+import "base.pkl"
+check = (s: String) -> s is base.T

@@ -1,0 +1,3 @@
+module base
+typealias T = String(ok(this))
+const local function ok(s: String): Boolean = s == "a"

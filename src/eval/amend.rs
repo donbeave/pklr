@@ -759,14 +759,18 @@ impl Evaluator {
                         }
                         // The declaring class's `local` members are read by
                         // the constraint too, as this instance holds them. One
-                        // an instance declares again is not that member.
-                        let declared_locals = declared_local_names(owner, owner_index);
+                        // an instance declares again is not that member: it is
+                        // computed from this instance's members below.
                         let instance_locals = local_property_names(&source.entries);
-                        for local in &declared_locals {
-                            if instance_locals.iter().filter(|name| *name == local).count() == 1
-                                && let Some(value) = object_scope.get(&**local)
+                        for local in declared_locals(owner, owner_index) {
+                            if instance_locals
+                                .iter()
+                                .filter(|name| **name == local.name)
+                                .count()
+                                == 1
+                                && let Some(value) = object_scope.get(&*local.name)
                             {
-                                members.set(local, value.clone());
+                                members.set(&local.name, value.clone());
                             }
                         }
                     }
@@ -790,11 +794,21 @@ impl Evaluator {
                 };
                 // The declaring scope supplies types and aliases; the final
                 // members of this instance win over its saved values.
-                let declared_scope = declaring_scope.map(|declaring| {
-                    let mut members = declaring.child();
-                    add_members(&mut members);
-                    members
-                });
+                let declared_scope = match declaring_scope {
+                    Some(declaring) => {
+                        let mut members = declaring.child();
+                        add_members(&mut members);
+                        self.redeclared_locals(
+                            owner,
+                            owner_index,
+                            source.as_deref(),
+                            &mut members,
+                            depth,
+                        )?;
+                        Some(members)
+                    }
+                    None => None,
+                };
                 let check_scope: &Scope = if let Some(declared) = &declared_scope {
                     declared
                 } else if type_has_constraint(type_ann, &eval_scope)
@@ -815,6 +829,13 @@ impl Evaluator {
                     } else {
                         let mut members = self.declared_type_scope(owner, owner_index).child();
                         add_members(&mut members);
+                        self.redeclared_locals(
+                            owner,
+                            owner_index,
+                            source.as_deref(),
+                            &mut members,
+                            depth,
+                        )?;
                         member_scopes.push((key, members));
                         &member_scopes[member_scopes.len() - 1].1
                     }
@@ -2701,10 +2722,10 @@ fn local_property_names(entries: &[Entry]) -> Vec<Name> {
         .collect()
 }
 
-/// The names of the `local` properties declared in the same body as the entry
-/// at `index` of `owner`, the ones its type's constraint can read. A `local`
-/// a subclass declares is not among them, nor is one of a superclass.
-fn declared_local_names(owner: &ObjectSource, index: usize) -> Vec<Name> {
+/// The `local` properties declared in the same body as the entry at `index`
+/// of `owner`, the ones its type's constraint can read. A `local` a subclass
+/// declares is not among them, nor is one of a superclass.
+fn declared_locals(owner: &ObjectSource, index: usize) -> Vec<&Arc<Property>> {
     let body_of = |position: usize| owner.entry_scopes.get(position).and_then(Option::as_ref);
     let declaring = body_of(index);
     owner
@@ -2720,7 +2741,7 @@ fn declared_local_names(owner: &ObjectSource, index: usize) -> Vec<Name> {
                         _ => false,
                     } =>
             {
-                Some(prop.name.clone())
+                Some(prop)
             }
             _ => None,
         })
@@ -2761,6 +2782,40 @@ fn type_declaration_index(source: &ObjectSource, name: &str) -> Option<usize> {
 }
 
 impl Evaluator {
+    /// Bind into `members` the `local` properties of the class that declares
+    /// the type at `index` of `owner` which `source`, an instance of it,
+    /// declares again. The class's own is a different member, computed from
+    /// the members of this instance, not the instance's replacement.
+    fn redeclared_locals(
+        &mut self,
+        owner: &ObjectSource,
+        index: usize,
+        source: Option<&ObjectSource>,
+        members: &mut Scope,
+        depth: usize,
+    ) -> Result<()> {
+        let Some(source) = source else {
+            return Ok(());
+        };
+        let instance_locals = local_property_names(&source.entries);
+        for local in declared_locals(owner, index) {
+            let redeclared = instance_locals
+                .iter()
+                .filter(|name| **name == local.name)
+                .count()
+                > 1;
+            let Some(value) = local.value.as_ref().filter(|_| redeclared) else {
+                continue;
+            };
+            match self.eval_expr(value, members, depth + 1) {
+                Ok(value) => members.set(&local.name, value),
+                Err(Error::Eval(message)) => members.poison(local.name.clone(), message),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
     /// The scope the type of the entry at `index` of `owner` is written in,
     /// with the module-level names of its module as that module finally holds
     /// them.

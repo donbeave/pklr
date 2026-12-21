@@ -5,6 +5,31 @@ use super::render::display_value;
 use super::*;
 use crate::parser::{BaseForm, ConstraintHome, TypeExpr};
 
+/// `declaring`, the scope an alias's constraint resolves its names in, with
+/// the `outer` of `site`, where the check happens: the constraint reads it
+/// from there, not from the module that declares the alias.
+fn with_enclosing_object(declaring: Scope, site: &Scope) -> Scope {
+    match site.get("outer") {
+        Some(outer) => {
+            let mut declaring = declaring.child();
+            declaring.set("outer", outer.clone());
+            declaring
+        }
+        None => declaring,
+    }
+}
+
+/// The outermost level of `site`, when it is the scope of the module with the
+/// identity `namespace` and `site` is a scope inside it: what that module has
+/// bound so far, without what the body checking against its alias binds.
+fn module_level_scope(site: &Scope, namespace: &str) -> Option<Scope> {
+    let mut level = site.parent.as_deref()?;
+    while let Some(parent) = level.parent.as_deref() {
+        level = parent;
+    }
+    (level.type_namespace.as_deref() == Some(namespace)).then(|| level.clone())
+}
+
 impl Evaluator {
     /// The scope a loaded module's own names resolve in (its type aliases,
     /// classes and imports), by its identity (canonical path or URL).
@@ -49,12 +74,21 @@ impl Evaluator {
             return None;
         };
         if !self.constraint_homes.contains_key(module) {
-            let found = self.alias_home_scope(module);
+            let found = self.alias_home(module);
             self.constraint_homes.insert(Arc::clone(module), found);
         }
+        let base = match self.constraint_homes.get(module)? {
+            AliasHome::Saved(scope) => scope.clone(),
+            AliasHome::Unsaved { namespace } => module_level_scope(site, namespace)?,
+        };
         // On a layer of its own, so binding a parameter does not copy the
         // module's aliases.
-        let mut scope = self.constraint_homes.get(module)?.clone()?.child();
+        let mut scope = base.child();
+        // `outer` is the object enclosing the check, not one the module's
+        // scope knows.
+        if let Some(outer) = site.get("outer") {
+            scope.set("outer", outer.clone());
+        }
         for parameter in parameters.iter() {
             // Only the binding the generic check made counts: another alias
             // of the parameter's name is not its argument.
@@ -65,21 +99,30 @@ impl Evaluator {
         Some(scope)
     }
 
-    /// The saved scope of the module that was parsed under the name `name`,
-    /// which is the path it was first loaded with and need not be the key its
-    /// scope is saved under.
-    fn alias_home_scope(&mut self, name: &str) -> Option<Scope> {
+    /// Where the constraints of the aliases the module that was parsed under
+    /// the name `name` declares resolve their names: the scope it saved,
+    /// which is under the path it was first loaded with, and need not be the
+    /// key its scope is saved under.
+    fn alias_home(&mut self, name: &str) -> AliasHome {
+        let namespace = self.module_type_namespace(Path::new(name));
         let key = if self.module_scopes.contains_key(Path::new(name)) {
-            PathBuf::from(name)
+            Some(PathBuf::from(name))
         } else {
-            let identity = self.module_type_namespace(Path::new(name));
-            self.module_scope_key(&identity)?
+            self.module_scope_key(&namespace)
         };
-        let identity = self.module_type_namespace(&key);
-        let mut scope = self.saved_type_scope(&key, &identity)?;
-        // Aliases the module inherits resolve where their module declares them.
-        scope.alias_module = Some(Arc::new(key));
-        Some(scope)
+        match key {
+            Some(key) => {
+                let identity = self.module_type_namespace(&key);
+                let mut scope = self
+                    .saved_type_scope(&key, &identity)
+                    .expect("a key found among the saved scopes has one");
+                // Aliases the module inherits resolve where their module
+                // declares them.
+                scope.alias_module = Some(Arc::new(key));
+                AliasHome::Saved(scope)
+            }
+            None => AliasHome::Unsaved { namespace },
+        }
     }
 
     /// The type a name stands for when it is a type alias, with the scope its
@@ -646,29 +689,17 @@ impl Evaluator {
             .flatten()
     }
 
-    /// The key of the final scope of the module with the given identity.
-    fn module_scope_key(&mut self, identity: &str) -> Option<PathBuf> {
-        if let Some(key) = self.scope_keys.get(identity)
-            && self.module_scopes.contains_key(key)
-        {
-            return Some(key.clone());
+    /// The key of the final scope of the module with the given identity. A
+    /// scope is saved under the path its module was loaded with, and the
+    /// save records the identity when it is another one.
+    fn module_scope_key(&self, identity: &str) -> Option<PathBuf> {
+        if self.module_scopes.contains_key(Path::new(identity)) {
+            return Some(PathBuf::from(identity));
         }
-        let keys: Vec<PathBuf> = self.module_scopes.keys().cloned().collect();
-        let found = keys.into_iter().find(|key| {
-            let key_identity = if key.to_string_lossy().contains("://") {
-                key.display().to_string()
-            } else {
-                self.canonicalize_io(key)
-                    .unwrap_or_else(|_| key.clone())
-                    .display()
-                    .to_string()
-            };
-            key_identity == identity
-        });
-        if let Some(key) = &found {
-            self.scope_keys.insert(identity.to_string(), key.clone());
-        }
-        found
+        self.scope_keys
+            .get(identity)
+            .filter(|key| self.module_scopes.contains_key(*key))
+            .cloned()
     }
 
     /// The type alias `module.member` of an imported module, with the scope
@@ -950,6 +981,7 @@ impl Evaluator {
         let Some(declaring) = self.module_type_scope(&identity) else {
             return Ok(None);
         };
+        let declaring = with_enclosing_object(declaring, scope);
         if !args.is_empty()
             && let Some(accepted) =
                 self.check_generic_alias(val, member, args, (&declaring, scope), depth, resolving)?
@@ -995,6 +1027,7 @@ impl Evaluator {
                 // the type.
                 let name = name.trim_start_matches('*');
                 if let Some((resolved, module_scope)) = self.inherited_alias(scope, name) {
+                    let module_scope = with_enclosing_object(module_scope, scope);
                     return self.eval_alias_check(
                         val,
                         name,
@@ -1169,7 +1202,7 @@ impl Evaluator {
                     return Ok(false);
                 }
                 // Evaluate the constraint with `this` bound to the value
-                let site_scope = constraint_scope_for(scope, val);
+                let mut site_scope = None;
                 // A constraint nested in another one leaks its `this`.
                 if self.constraint_nesting > 0 {
                     self.leaked_this = Some(val.clone());
@@ -1180,10 +1213,14 @@ impl Evaluator {
                     // An alias's constraint reads the names of the module that
                     // declares the alias, not those where the value is.
                     let home_scope = self.constraint_home_scope(home, scope);
-                    let home_constraint_scope = home_scope
-                        .as_ref()
-                        .map(|home_scope| constraint_scope_for(home_scope, val));
-                    let constraint_scope = home_constraint_scope.as_ref().unwrap_or(&site_scope);
+                    let constraint_scope = match &home_scope {
+                        Some(home_scope) => constraint_scope_for(home_scope, val),
+                        // Built once for the constraints written at the site.
+                        None => site_scope
+                            .get_or_insert_with(|| constraint_scope_for(scope, val))
+                            .clone(),
+                    };
+                    let constraint_scope = &constraint_scope;
                     let receiver_constraint =
                         with_constraint_receiver(constraint, constraint_scope);
                     let constraint = receiver_constraint.as_ref().unwrap_or(constraint);

@@ -1,0 +1,7 @@
+import "sub/../base.pkl"
+import "mid.pkl"
+obj {
+  local function ok(s: String): Boolean = true
+  direct = "zzz" is base.T
+  viaMid = mid.check.apply("zzz")
+}

@@ -1,0 +1,6 @@
+const local function ok(s: Int): Boolean = s < 5
+typealias Checked = Int(ok(this))
+obj {
+  local function ok(s: Int): Boolean = true
+  v = 9 is Checked
+}

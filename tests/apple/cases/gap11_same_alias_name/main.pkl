@@ -1,0 +1,7 @@
+import "a.pkl"
+import "b.pkl"
+obj {
+  local function ok(n: Int): Boolean = true
+  inA = List(3, 9) .map((n) -> n is a.T)
+  inB = List(3, 9) .map((n) -> n is b.T)
+}

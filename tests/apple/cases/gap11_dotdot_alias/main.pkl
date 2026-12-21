@@ -1,0 +1,5 @@
+import "sub/../base.pkl"
+obj {
+  local function ok(s: String): Boolean = true
+  v = "zzz" is base.T
+}

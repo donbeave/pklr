@@ -1153,6 +1153,12 @@ pub(super) fn check_instantiable(
 /// The NUL prefix keeps it apart from any pkl identifier.
 pub(super) const TYPE_ALIAS_MARKER_PREFIX: &str = "\0typealias:";
 
+/// The prefix of the alias an importer binds beside `m#Name` when the
+/// constraint of `m.Name` reads `outer`. `m#Name` is written without the
+/// constraint, so this one tells `type_aliases_mention` the body checking
+/// against it must bind `outer`.
+pub(super) const OUTER_READER_PREFIX: &str = "\0outer-reader:";
+
 pub(super) fn type_alias_marker(name: &str) -> String {
     format!("{TYPE_ALIAS_MARKER_PREFIX}{name}")
 }

@@ -495,11 +495,25 @@ impl Evaluator {
         let qualified: Vec<_> = aliases
             .iter()
             .filter(|(name, _)| !name.contains('.'))
-            .map(|(name, ty)| (name, qualify_alias_body(ty, alias, &declared)))
+            .map(|(name, ty)| {
+                (
+                    name,
+                    qualify_alias_body(ty, alias, &declared),
+                    type_mentions(ty, "outer"),
+                )
+            })
             .collect();
         let bound = classes.into_inner();
-        for (name, ty) in qualified {
+        for (name, ty, reads_outer) in qualified {
             scope.set_type_alias(format!("{alias}#{name}"), ty);
+            // The qualified body drops the constraint that reads `outer`, so
+            // the importer's bodies are told to bind it.
+            if reads_outer {
+                scope.set_type_alias(
+                    format!("{OUTER_READER_PREFIX}{alias}#{name}"),
+                    crate::parser::TypeExpr::Named("outer".into()),
+                );
+            }
         }
         for (name, class) in bound {
             scope.declare(format!("{alias}.{name}"), class);
@@ -1524,10 +1538,15 @@ impl Evaluator {
         let exported_types = self.exported_types(module, path);
         let local_names = module_local_names(module);
         self.layered_scopes.remove(path);
-        self.constraint_homes.clear();
+        let namespace = scope.type_namespace.clone();
+        self.constraint_homes.retain(|name, home| {
+            matches!(home, AliasHome::Saved(_))
+                && Path::new(&**name) != path
+                && Some(&**name) != namespace.as_deref()
+        });
         // A module's namespace is its canonical path, which need not be the
         // path it was loaded with: record which key it is saved under.
-        if let Some(namespace) = &scope.type_namespace
+        if let Some(namespace) = &namespace
             && Path::new(namespace) != path
         {
             self.scope_keys

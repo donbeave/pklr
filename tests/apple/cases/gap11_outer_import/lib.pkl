@@ -1,0 +1,3 @@
+module lib
+limit = 5
+typealias Checked = Int(this < outer.limit)

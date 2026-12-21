@@ -1,0 +1,7 @@
+import "lib.pkl"
+obj {
+  limit = 1
+  inner {
+    ok = 3 is lib.Checked
+  }
+}
