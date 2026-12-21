@@ -624,6 +624,11 @@ impl Evaluator {
         // Inherited members whose entries are evaluated again below. Until its
         // first entry runs, a member holds the parent's final value.
         let mut inherited_seeded: HashSet<&str> = HashSet::default();
+        // A class's own members read the ones it inherits as `this.name` too.
+        let mut class_this = ObjectMap::default();
+        let is_template = self
+            .class_template_bodies
+            .contains(&(Arc::as_ptr(entries) as usize));
         if let Some(source) = inherited_source {
             for entry in source.entries.iter() {
                 if let Entry::Property(prop) = entry
@@ -633,6 +638,9 @@ impl Evaluator {
                 {
                     child_scope.set(&prop.name, value.clone());
                     inherited_seeded.insert(prop.name.as_ref());
+                    if is_template {
+                        class_this.insert(prop.name.clone(), value.clone());
+                    }
                 }
             }
         }
@@ -668,21 +676,24 @@ impl Evaluator {
         // A generator body is evaluated as a temporary object, but its `this`
         // is the enclosing receiver. Seed its receiver view without copying
         // those members into its output map.
-        let all_props: Arc<ObjectMap> = receiver_members.map_or_else(Arc::default, |members| {
-            let mut receiver = members
-                .outer
-                .map_or_else(ObjectMap::default, |outer| (*outer.own).clone());
-            receiver.extend(
-                members
-                    .own
-                    .iter()
-                    .map(|(key, value)| (key.clone(), value.clone())),
-            );
-            // A member that failed has no value left over from an outer body.
-            let failed = receiver_failures(scope, members);
-            receiver.retain(|key, _| !failed.contains_key(&**key));
-            Arc::new(receiver)
-        });
+        let all_props: Arc<ObjectMap> = receiver_members.map_or_else(
+            || Arc::new(class_this),
+            |members| {
+                let mut receiver = members
+                    .outer
+                    .map_or_else(ObjectMap::default, |outer| (*outer.own).clone());
+                receiver.extend(
+                    members
+                        .own
+                        .iter()
+                        .map(|(key, value)| (key.clone(), value.clone())),
+                );
+                // A member that failed has no value left over from an outer body.
+                let failed = receiver_failures(scope, members);
+                receiver.retain(|key, _| !failed.contains_key(&**key));
+                Arc::new(receiver)
+            },
+        );
         if let Some(members) = receiver_members {
             child_scope.set(RECEIVER_THIS, Value::Bool(true));
             // The receiver lacks its failed members; reading one raises.

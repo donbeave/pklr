@@ -681,6 +681,11 @@ impl Evaluator {
                 let Some(type_ann) = &prop.type_ann else {
                     continue;
                 };
+                // A `local` is checked where it is bound, and no member of the
+                // instance has its name: one that shares it is another one.
+                if has_modifier(&prop.modifiers, Modifier::Local) {
+                    continue;
+                }
                 if prop.value.is_none()
                     && prop.body.is_none()
                     && !assigned_property_names.contains(prop.name.as_ref())

@@ -435,7 +435,11 @@ impl Evaluator {
                                 combined_entry_scopes.push(scope);
                             }
                         }
-                        combined_evaluated_properties.extend(src.evaluated_properties);
+                        for name in src.evaluated_properties {
+                            if !combined_evaluated_properties.contains(&name) {
+                                combined_evaluated_properties.push(name);
+                            }
+                        }
                         // Keep the ObjectSource invariant used by amendment
                         // seeding: every evaluated property name resolves to
                         // that property's value in `scope`, even when a child
