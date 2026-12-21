@@ -1,0 +1,3 @@
+hidden password: String = "LEAK"
+user = "u"
+res = new Dynamic { for (k, v in module) { [k] = v } }

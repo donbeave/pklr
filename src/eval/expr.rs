@@ -1415,8 +1415,9 @@ pub(super) fn collection_to_items(v: Value) -> Result<Vec<(Value, Value)>> {
             .enumerate()
             .map(|(i, v)| (Value::Int(i as i64), v))
             .collect(),
-        Value::Object(map, _) => map
+        Value::Object(map, source) => map
             .iter()
+            .filter(|(k, _)| source.as_ref().is_none_or(|source| !source.hides(k)))
             .map(|(k, v)| (Value::String(k.clone()), v.clone()))
             .collect(),
         _ => vec![],
@@ -1448,7 +1449,14 @@ pub(super) fn value_type_display(value: &Value) -> String {
 pub(super) fn check_iterable(value: &Value) -> Result<()> {
     match value {
         Value::List(_) => Ok(()),
-        Value::Object(_, source) if source.as_ref().is_none_or(|s| s.type_name.is_none()) => Ok(()),
+        // A module is no collection: its members include hidden ones.
+        Value::Object(_, source)
+            if source
+                .as_ref()
+                .is_none_or(|s| s.type_name.is_none() && !s.is_module) =>
+        {
+            Ok(())
+        }
         value => Err(Error::Eval(format!(
             "Cannot iterate over value of type `{}`.",
             value_type_display(value)

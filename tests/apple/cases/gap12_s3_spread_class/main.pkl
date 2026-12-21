@@ -1,0 +1,2 @@
+class C { hidden password: String = "LEAK"; user = "u" }
+res = new Dynamic { ...new C {} }

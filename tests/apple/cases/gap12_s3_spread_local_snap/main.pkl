@@ -1,0 +1,4 @@
+hidden password: String = "LEAK"
+user = "u"
+local snap = module
+res = new Dynamic { ...snap }

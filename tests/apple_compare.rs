@@ -468,4 +468,11 @@ cases!(
     gap12_r3_base_object_self_ref,
     gap12_r3_base_reads_member,
     gap12_r3_trace_once,
+    gap12_s3_for_import,
+    gap12_s3_for_module,
+    gap12_s3_spread_class,
+    gap12_s3_spread_import,
+    gap12_s3_spread_local_amend,
+    gap12_s3_spread_local_snap,
+    gap12_s3_spread_module,
 );

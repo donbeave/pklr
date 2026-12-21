@@ -1,0 +1,2 @@
+import "lib.pkl"
+res = new Dynamic { for (k, v in lib) { [k] = v } }

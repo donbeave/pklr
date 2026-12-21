@@ -1,0 +1,4 @@
+hidden password: String = "LEAK"
+user = "u"
+local m = (module) { user = "v" }
+res = new Dynamic { ...m }
