@@ -11,6 +11,7 @@
 //! and a deep one evaluates or fails with an error, never an abort.
 
 use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Stack size of the evaluation thread. Address space is reserved up front but
 /// only touched pages are committed.
@@ -56,6 +57,11 @@ pub(crate) const EVAL_DEPTH: usize = if cfg!(debug_assertions) {
 } else {
     50_000
 };
+
+/// Whether some run reached a limit on the caller's stack. Running again on
+/// the large stack gives the same result, so later runs in the process start
+/// there instead of repeating their work after a failed first attempt.
+static PREFER_LARGE: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     /// Lowest stack address that recursion may reach under [`run`]; zero
@@ -132,6 +138,11 @@ pub(crate) fn run<R: Send>(mut f: impl FnMut(bool) -> R + Send) -> R {
     if IN_RUN.with(Cell::get) {
         return f(false);
     }
+    if PREFER_LARGE.load(Ordering::Relaxed)
+        && let Some(value) = on_large_thread(&mut f)
+    {
+        return value;
+    }
     LIMIT_HIT.with(|hit| hit.set(false));
     IN_RUN.with(|flag| flag.set(true));
     STACK_FLOOR.with(|floor| floor.set(stack_top().saturating_sub(CALLER_BUDGET).max(1)));
@@ -142,6 +153,13 @@ pub(crate) fn run<R: Send>(mut f: impl FnMut(bool) -> R + Send) -> R {
     if !LIMIT_HIT.with(|hit| hit.replace(false)) {
         return first;
     }
+    PREFER_LARGE.store(true, Ordering::Relaxed);
+    on_large_thread(&mut f).unwrap_or(first)
+}
+
+/// Run `f(true)` on a new thread with the large stack. None means the
+/// thread could not be created, and `f` has not run.
+fn on_large_thread<R: Send>(f: &mut (impl FnMut(bool) -> R + Send)) -> Option<R> {
     let spawned = std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(STACK_SIZE)
@@ -155,9 +173,9 @@ pub(crate) fn run<R: Send>(mut f: impl FnMut(bool) -> R + Send) -> R {
             .map(|handle| handle.join())
     });
     match spawned {
-        Ok(Ok(value)) => value,
+        Ok(Ok(value)) => Some(value),
         Ok(Err(panic)) => std::panic::resume_unwind(panic),
-        Err(_) => first,
+        Err(_) => None,
     }
 }
 
