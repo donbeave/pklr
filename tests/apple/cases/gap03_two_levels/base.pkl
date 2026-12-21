@@ -1,0 +1,2 @@
+name: String
+result = new Dynamic { value = name }

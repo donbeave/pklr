@@ -1,0 +1,3 @@
+open module base
+name: String
+result = new Dynamic { value = name }

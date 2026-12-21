@@ -741,8 +741,14 @@ impl Evaluator {
             }
         }
         let mut inherited_type_names = HashSet::default();
-        let inherited_references =
-            self.inherited_reference_roots(module, path, depth + 1, &mut inherited_type_names)?;
+        let mut inherited_bases = Vec::new();
+        let inherited_references = self.inherited_reference_roots(
+            module,
+            path,
+            depth + 1,
+            &mut inherited_type_names,
+            requested_fields.is_some().then_some(&mut inherited_bases),
+        )?;
         // Checks here also resolve the type aliases of the modules this one
         // amends or extends, which may redefine a built-in.
         let inherited_builtins: Vec<&str> = BINDING_BUILTIN_TYPES
@@ -753,8 +759,25 @@ impl Evaluator {
         let requested_output_fields = requested_fields
             .as_ref()
             .map(|fields| expand_requested_fields(&module.body, fields, &inherited_builtins));
-        let mut analysis_entries =
-            analysis_entries_for_requested_fields(&module.body, requested_output_fields.as_ref());
+        // A requested member of an amended module reads the members this
+        // module gives it, and so what they read, such as an import.
+        let requested_analysis_fields = requested_fields
+            .as_ref()
+            .filter(|_| !inherited_bases.is_empty())
+            .map(|fields| {
+                expand_requested_fields_through_bases(
+                    module,
+                    &inherited_bases,
+                    fields,
+                    &inherited_builtins,
+                )
+            });
+        let mut analysis_entries = analysis_entries_for_requested_fields(
+            &module.body,
+            requested_analysis_fields
+                .as_ref()
+                .or(requested_output_fields.as_ref()),
+        );
         // What the annotations of a class or type alias read counts as used.
         analysis_entries.extend(self.declaration_annotation_entries(module));
         // A renderer applies the annotations of the module's own properties,

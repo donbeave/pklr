@@ -1,0 +1,4 @@
+amends "base.pkl"
+import "bad.pkl"
+result = 1
+name = bad.value

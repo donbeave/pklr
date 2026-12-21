@@ -1,0 +1,4 @@
+extends "base.pkl"
+import "data.pkl"
+name = data.value
+function result() = 1

@@ -1,0 +1,4 @@
+import "amended.pkl"
+import "other.pkl" as data
+result = amended.result
+mine = data.value

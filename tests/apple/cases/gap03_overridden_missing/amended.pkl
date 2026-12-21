@@ -1,0 +1,4 @@
+amends "base.pkl"
+import "nope.pkl"
+result = 1
+name = nope.value

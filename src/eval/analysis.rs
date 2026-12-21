@@ -383,7 +383,16 @@ pub(super) fn expand_requested_fields(
     requested: &HashSet<Name>,
     inherited_builtins: &[&str],
 ) -> HashSet<Name> {
-    let property_names: HashSet<Name> = entries
+    expand_requested_fields_among(
+        entries,
+        requested,
+        inherited_builtins,
+        &declared_property_names(entries),
+    )
+}
+
+fn declared_property_names(entries: &[Entry]) -> HashSet<Name> {
+    entries
         .iter()
         .filter_map(|entry| match entry {
             Entry::Property(prop) if !has_modifier(&prop.modifiers, Modifier::Local) => {
@@ -391,7 +400,98 @@ pub(super) fn expand_requested_fields(
             }
             _ => None,
         })
+        .collect()
+}
+
+/// A module that an analysed module amends or extends.
+pub(super) struct InheritedBase {
+    pub(super) body: Body,
+    /// Whether the module extends another: a type-only declaration there
+    /// leaves the inherited value undefined, in an amending module it keeps it.
+    pub(super) extends: bool,
+}
+
+/// What `requested` reaches through `module` and the modules it amends or
+/// extends. A base member reads the members of the module that amends it, and
+/// a member that a nearer module gives a plain value replaces the farther
+/// one, which then reads nothing. Locals, classes and aliases belong to the
+/// module that declares them, so each module is expanded on its own.
+pub(super) fn expand_requested_fields_through_bases(
+    module: &Module,
+    bases: &[InheritedBase],
+    requested: &HashSet<Name>,
+    inherited_builtins: &[&str],
+) -> HashSet<Name> {
+    let chain: Vec<(&[Entry], bool)> =
+        std::iter::once((module.body.as_slice(), module.extends.is_some()))
+            .chain(
+                bases
+                    .iter()
+                    .map(|base| (base.body.as_slice(), base.extends)),
+            )
+            .collect();
+    let properties: HashSet<Name> = chain
+        .iter()
+        .flat_map(|(body, _)| declared_property_names(body))
         .collect();
+    let mut reached = requested.clone();
+    loop {
+        let mut grew = false;
+        for (level, (body, _)) in chain.iter().enumerate() {
+            let visible: HashSet<Name> = reached
+                .iter()
+                .filter(|name| {
+                    !chain[..level]
+                        .iter()
+                        .any(|(above, extends)| replaces_property(above, *extends, name))
+                })
+                .cloned()
+                .collect();
+            for name in
+                expand_requested_fields_among(body, &visible, inherited_builtins, &properties)
+            {
+                grew |= reached.insert(name);
+            }
+        }
+        if !grew {
+            return reached;
+        }
+    }
+}
+
+/// Whether `entries` give the property `name` a value of their own, so that
+/// the value a module they amend or extend gives it is never read.
+fn replaces_property(entries: &[Entry], extends: bool, name: &str) -> bool {
+    entries.iter().any(|entry| {
+        let Entry::Property(prop) = entry else {
+            return false;
+        };
+        if *prop.name != *name
+            || prop.is_method
+            || prop.body.is_some()
+            || has_modifier(&prop.modifiers, Modifier::Local)
+        {
+            return false;
+        }
+        match &prop.value {
+            None => extends,
+            Some(value) => {
+                let mut refs = HashSet::default();
+                collect_expr_refs(value, &mut refs, &HashSet::default());
+                !["this", "super", "module", DYNAMIC_SIBLING_REF]
+                    .iter()
+                    .any(|special| refs.contains(*special))
+            }
+        }
+    })
+}
+
+fn expand_requested_fields_among(
+    entries: &[Entry],
+    requested: &HashSet<Name>,
+    inherited_builtins: &[&str],
+    property_names: &HashSet<Name>,
+) -> HashSet<Name> {
     let mut module_aliases: TypeAliases = entries
         .iter()
         .filter_map(|entry| match entry {
@@ -497,7 +597,7 @@ pub(super) fn expand_requested_fields(
             // shares a property's name names the type, not the property.
             for dep in refs.values {
                 if &*dep == DYNAMIC_SIBLING_REF {
-                    for name in &property_names {
+                    for name in property_names {
                         if expanded.insert(name.clone()) {
                             changed = true;
                         }

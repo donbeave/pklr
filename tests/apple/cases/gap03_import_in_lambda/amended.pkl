@@ -1,0 +1,3 @@
+amends "base.pkl"
+import "data.pkl"
+name = List(1).map((n) -> data.value).first

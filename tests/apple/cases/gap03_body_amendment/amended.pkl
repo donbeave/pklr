@@ -1,0 +1,4 @@
+amends "base.pkl"
+import "data.pkl"
+name = data.value
+result { extra = 1 }

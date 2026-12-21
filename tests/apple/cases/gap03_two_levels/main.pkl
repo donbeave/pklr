@@ -1,0 +1,2 @@
+import "amended2.pkl"
+result = amended2.result

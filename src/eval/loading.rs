@@ -259,13 +259,15 @@ impl Evaluator {
     }
 
     /// The names the modules `module` amends or extends (transitively) read,
-    /// adding to `type_names` the type aliases and classes they declare.
+    /// adding to `type_names` the type aliases and classes they declare, and to
+    /// `bases`, when given, the modules themselves, nearest first.
     pub(super) fn inherited_reference_roots(
         &mut self,
         module: &Module,
         path: &Path,
         depth: usize,
         type_names: &mut HashSet<Name>,
+        mut bases: Option<&mut Vec<InheritedBase>>,
     ) -> Result<HashSet<Name>> {
         let mut refs = HashSet::default();
         if depth > self.max_depth || crate::stack::exhausted() {
@@ -278,6 +280,12 @@ impl Evaluator {
         {
             if let Some((base_module, source_path)) = self.load_parsed_module(uri, path)? {
                 refs.extend(referenced_roots(&base_module.body));
+                if let Some(bases) = bases.as_deref_mut() {
+                    bases.push(InheritedBase {
+                        body: Arc::clone(&base_module.body),
+                        extends: base_module.extends.is_some(),
+                    });
+                }
                 type_names.extend(base_module.body.iter().filter_map(|entry| match entry {
                     Entry::TypeAlias(name, ..) | Entry::ClassDef(name, ..) => Some(nm(name)),
                     _ => None,
@@ -287,6 +295,7 @@ impl Evaluator {
                     Path::new(&source_path),
                     depth + 1,
                     type_names,
+                    bases.as_deref_mut(),
                 )?);
             }
         }
