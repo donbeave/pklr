@@ -48,6 +48,9 @@ macro_rules! cases {
 cases!(
     gap01_body_local_redeclared,
     gap01_child_local_public,
+    gap01_class_local_member_kept,
+    gap01_class_local_member_new,
+    gap01_class_local_member_sub,
     gap01_class_local_public,
     gap01_class_local_redeclared,
     gap01_late_alias,

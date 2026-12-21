@@ -1,0 +1,4 @@
+open class P { v: Int = 1; w = v + 1 }
+open class Ch extends P { local v = 100; z = v }
+class G extends Ch { v = 3 }
+r2 = new G {}

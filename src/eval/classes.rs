@@ -343,11 +343,46 @@ impl Evaluator {
                                 child_entry_scopes.get(entry_index).cloned().unwrap_or(None),
                             ));
                         }
+                        // A `local` of the child over a member of the parent is
+                        // the one the child's own members read, though the
+                        // parent's member stays in the body.
+                        let child_locals = redeclared_local_bindings(
+                            prepared_child.iter().filter_map(|(entry, _)| match entry {
+                                Entry::Property(c)
+                                    if has_modifier(&c.modifiers, Modifier::Local)
+                                        && psrc.entries.iter().any(|parent| {
+                                            matches!(parent, Entry::Property(p)
+                                                if p.name == c.name
+                                                    && !has_modifier(&p.modifiers, Modifier::Local))
+                                        }) =>
+                                {
+                                    Some(c)
+                                }
+                                _ => None,
+                            }),
+                            &ScopeMap::default(),
+                        );
+                        for (entry, _) in &mut prepared_child {
+                            *entry = shadow_local_reads(entry, &child_locals);
+                        }
                         let mut child_used = vec![false; prepared_child.len()];
                         let child_properties: HashSet<Name> = prepared_child
                             .iter()
                             .filter_map(|(entry, _)| match entry {
                                 Entry::Property(c) => Some(c.name.clone()),
+                                _ => None,
+                            })
+                            .collect();
+                        // The names the child declares as members: a `local` of
+                        // the same name leaves the parent's member in place.
+                        let child_members: HashSet<Name> = prepared_child
+                            .iter()
+                            .filter_map(|(entry, _)| match entry {
+                                Entry::Property(c)
+                                    if !has_modifier(&c.modifiers, Modifier::Local) =>
+                                {
+                                    Some(c.name.clone())
+                                }
                                 _ => None,
                             })
                             .collect();
@@ -358,7 +393,7 @@ impl Evaluator {
                             // order, and one placed ahead of what it reads keeps the
                             // value it read before the amendment.
                             if let Entry::Property(p) = pe
-                                && child_names.contains(&p.name)
+                                && child_members.contains(&p.name)
                                 && !has_modifier(&p.modifiers, Modifier::Local)
                                 && let Some(ci) =
                                     prepared_child.iter().enumerate().position(|(i, (e, _))| {
@@ -375,7 +410,7 @@ impl Evaluator {
                                 continue;
                             }
                             if let Entry::Property(p) = pe
-                                && (!child_names.contains(&p.name)
+                                && (!child_members.contains(&p.name)
                                     || has_modifier(&p.modifiers, Modifier::Local))
                             {
                                 combined_entries.push(shadow_local_reads(pe, &shadowed));
