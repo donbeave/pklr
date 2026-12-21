@@ -1,0 +1,2 @@
+open module base
+function f(n: Int) = n + 1

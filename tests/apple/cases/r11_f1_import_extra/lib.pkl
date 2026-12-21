@@ -1,0 +1,2 @@
+a = 1
+y = (module) { extra = 99; y = 0 }

@@ -1,0 +1,3 @@
+amends "base.pkl"
+local f = (n) -> n + 100
+res = f(5)

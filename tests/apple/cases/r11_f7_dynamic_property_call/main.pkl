@@ -1,0 +1,2 @@
+obj { f = (x) -> x + 1 }
+res = obj.f(1)

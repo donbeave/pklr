@@ -1,0 +1,3 @@
+import "other.pkl"
+function f(m: other) = m.a
+res = f(new Dynamic { a = 1 })

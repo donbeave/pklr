@@ -1,0 +1,4 @@
+import "base.pkl"
+import "child.pkl"
+r1 = base is child
+r2 = child is base

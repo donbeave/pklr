@@ -1,0 +1,2 @@
+class Inner { x = 1 }
+a = 1

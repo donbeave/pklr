@@ -1,0 +1,4 @@
+import "a.pkl"
+import "b.pkl"
+aVal = a.x
+bad = (b.getA()) { port = -1 }

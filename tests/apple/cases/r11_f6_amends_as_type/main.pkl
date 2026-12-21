@@ -1,0 +1,2 @@
+import "child.pkl"
+r = child is child

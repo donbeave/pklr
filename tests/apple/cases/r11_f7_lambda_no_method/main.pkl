@@ -1,0 +1,4 @@
+obj {
+  local f = (x) -> x + 1
+  res = f(1)
+}

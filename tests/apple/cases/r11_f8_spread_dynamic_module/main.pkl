@@ -1,0 +1,3 @@
+import "lib.pkl"
+d = new Dynamic { ["a"] = 2 }
+res = (lib) { ...d }

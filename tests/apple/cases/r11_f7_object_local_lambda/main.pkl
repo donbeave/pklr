@@ -1,0 +1,5 @@
+function f(x: Int): Int = x + 1
+obj {
+  local f = (x) -> x + 100
+  res = f(1)
+}

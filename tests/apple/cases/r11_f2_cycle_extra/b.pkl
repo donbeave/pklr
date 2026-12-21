@@ -1,0 +1,3 @@
+import "a.pkl"
+x = 1
+r = (a) { extra = 99 }

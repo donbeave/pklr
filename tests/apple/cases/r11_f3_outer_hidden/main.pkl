@@ -1,0 +1,3 @@
+a = 1
+hidden secret = "S"
+obj { leak = (outer) { secret = "LEAK" }.toMap().keys.toList() }

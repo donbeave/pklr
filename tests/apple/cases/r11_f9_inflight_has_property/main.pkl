@@ -1,0 +1,4 @@
+a = 1
+function get() = module
+r = get().hasProperty("b")
+b = 2

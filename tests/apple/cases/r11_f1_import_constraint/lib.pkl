@@ -1,0 +1,3 @@
+port: Int(this > 0) = 80
+hidden secret = "ORIG"
+y = (module) { port = -1; secret = "LEAK"; y = 0 }

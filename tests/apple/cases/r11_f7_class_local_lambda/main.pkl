@@ -1,0 +1,6 @@
+const local function f(x: Int): Int = x + 1
+class C {
+  local f = (x) -> x + 100
+  res = f(1)
+}
+r = (new C {}).res

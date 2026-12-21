@@ -1,0 +1,5 @@
+class C {
+  port: Int(this > 0) = 80
+  obj { bad = (outer) { port = -1 }.port }
+}
+res = new C {}

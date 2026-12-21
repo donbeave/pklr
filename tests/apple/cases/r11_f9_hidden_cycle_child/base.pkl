@@ -1,0 +1,5 @@
+open module base
+import "child.pkl"
+hidden secret = 99
+local c = child
+function getChild() = c

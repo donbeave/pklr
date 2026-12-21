@@ -1,0 +1,3 @@
+import "lib.pkl"
+m = new Mapping { ["a"] = 2 }
+res = (lib) { ...m }

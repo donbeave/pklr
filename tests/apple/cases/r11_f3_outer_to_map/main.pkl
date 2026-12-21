@@ -1,0 +1,2 @@
+a = 1
+obj { keys = outer.toMap().keys.toList() }

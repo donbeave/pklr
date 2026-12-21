@@ -1,0 +1,6 @@
+class C {
+  port: Int(this > 0) = 80
+  hidden secret = "ORIG"
+  y = (this) { secret = "LEAK"; y = 0 }
+}
+res = (new C {}).y

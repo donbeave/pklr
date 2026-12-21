@@ -1,0 +1,3 @@
+class C { a = 1 }
+m = new Mapping { ["a"] = 2 }
+res = (new C {}) { ...m }

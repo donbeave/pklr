@@ -1,0 +1,3 @@
+class C { a = 1 }
+d = new Dynamic { ["a"] = 2 }
+res = (new C {}) { ...d }

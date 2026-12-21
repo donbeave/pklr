@@ -1,0 +1,2 @@
+open module base
+a = 1

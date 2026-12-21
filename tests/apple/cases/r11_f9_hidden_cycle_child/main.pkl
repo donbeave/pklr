@@ -1,0 +1,2 @@
+import "base.pkl"
+res = base.getChild().secret

@@ -1,0 +1,6 @@
+import "other.pkl"
+r1 = Map() is module
+r2 = other is module
+r3 = (new Dynamic {}) is other
+r4 = Map() is other
+r5 = other is other

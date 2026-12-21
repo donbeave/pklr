@@ -1,0 +1,3 @@
+x = (module) { port = -1 }.port
+typealias PosInt = Int(this > 0)
+port: PosInt = 80

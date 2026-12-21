@@ -1,0 +1,5 @@
+class C {
+  a = 1
+  function f() = 2
+}
+res = (new C {}) { f = 99 }

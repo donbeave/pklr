@@ -1,0 +1,3 @@
+lim = 10
+local bound = lim
+x: Int(this < bound)(this != 0) = 5

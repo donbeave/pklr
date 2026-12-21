@@ -1,0 +1,2 @@
+import "main.pkl"
+bad = (main) { port = -1 }

@@ -1,0 +1,4 @@
+import "a.pkl"
+x = 1
+local ref = a
+function getA() = ref
