@@ -346,4 +346,5 @@ cases!(
     gap11d_sp14,
     gap11d_sp15,
     gap11d_sp16,
+    gap11d_m11_alias_import_read,
 );

@@ -1,0 +1,4 @@
+import "job.pkl" as JobModule
+typealias Job = *JobModule | Dynamic
+jobs: Mapping<String, Job> = new { ["a"] { runsOn = "x" } }
+r = jobs["a"].needs

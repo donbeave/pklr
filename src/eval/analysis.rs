@@ -365,6 +365,7 @@ pub(super) fn record_type_name_import_use(
     shadows: &ImportShadows<'_>,
     name: &str,
 ) {
+    let name = type_name_text(name);
     if let Some((root, field)) = name.split_once('.') {
         record_field_import_use(uses, shadows, root, field);
     } else {
@@ -2875,6 +2876,7 @@ fn collect_type_refs(
 }
 
 fn collect_name_root(name: &str, refs: &mut Names, shadows: &NameShadows<'_>) {
+    let name = type_name_text(name);
     let root = name.split('.').next().unwrap_or(name);
     if root.is_empty() {
         return;
@@ -2891,6 +2893,12 @@ fn collect_name_root(name: &str, refs: &mut Names, shadows: &NameShadows<'_>) {
     if qualified && !shadows.has_value(root) {
         insert_name!(refs.values, root);
     }
+}
+
+/// The name a type alternative writes: without the `*` that marks a union's
+/// default alternative, which belongs to the union and not to the name.
+fn type_name_text(name: &str) -> &str {
+    name.trim_start_matches('*').trim_end_matches('?')
 }
 
 /// The names in the text of the base of a constrained type. A quoted base is
