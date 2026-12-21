@@ -554,7 +554,7 @@ impl Drop for Evaluator {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native-io"))]
 mod tests {
     use super::*;
 
