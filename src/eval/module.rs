@@ -330,6 +330,24 @@ impl Evaluator {
         }
     }
 
+    /// Whether a module the one at `child` amends or extends, directly or
+    /// through its bases, had saved no scope when `child` layered it: it was
+    /// still being evaluated, so `child`'s scope lacks what it binds.
+    fn inherits_unfinished_module(&self, child: &Path) -> bool {
+        let mut current = child;
+        // Each step follows one recorded base, so a cycle stops here too.
+        for _ in 0..self.inherited_bases.len() {
+            let Some(base) = self.inherited_bases.get(current) else {
+                return false;
+            };
+            if !self.module_scopes.contains_key(base) {
+                return true;
+            }
+            current = base;
+        }
+        false
+    }
+
     /// `path` is the key a module is saved under, or its namespace.
     pub(super) fn layer_evaluated_module_scope(&self, path: &Path, scope: &mut Scope) {
         let key = match path.to_str().and_then(|name| self.scope_keys.get(name)) {
@@ -1704,44 +1722,6 @@ impl Evaluator {
                 parent: inherited_annotations,
             }))
         };
-        let source = if deprecated.is_empty()
-            && poisoned_members.is_empty()
-            && !is_abstract
-            && module_annotations.is_none()
-            && hidden_members.is_empty()
-            // An imported module keeps its classes as members, which only a
-            // module's source tells from a property when it is amended.
-            && (depth == 0 || class_names.is_empty())
-        {
-            None
-        } else {
-            Some(Arc::new(ObjectSource {
-                entries: Vec::new().into(),
-                captured: SourceScope::default(),
-                body_members: HashSet::default(),
-                hidden_members,
-                is_open: true,
-                is_abstract,
-                type_name: None,
-                // An abstract module records its name for the `new` error.
-                type_identity: is_abstract.then(|| module_display_name(module, path)),
-                parent_type_names: Vec::new(),
-                parent_type_identities: Vec::new(),
-                entry_scopes: Vec::new(),
-                evaluated_properties: Vec::new(),
-                elements: Vec::new(),
-                mapping_value_types: Vec::new(),
-                deprecated,
-                declared_as: None,
-                poisoned_members: (!poisoned_members.is_empty())
-                    .then(|| Arc::new(poisoned_members)),
-                module_annotations: module_annotations.clone(),
-                kind: ObjectKind::Object,
-                is_parsed_json: false,
-                is_module: true,
-                prototype: None,
-            }))
-        };
         let mut effective_late_properties = IndexMap::new();
         let amendable: HashSet<Name> = late_inherited_properties
             .iter()
@@ -1803,6 +1783,62 @@ impl Evaluator {
             effective_late_properties.insert(prop.name.clone(), prop);
         }
         let own_scope = scope.without_amender_layer();
+        // An imported module is amended as a class instance is: its members
+        // are evaluated again, with their declared types. One evaluated for
+        // some of its fields has bound only the imports those read, and one
+        // inheriting a module still being evaluated (an import cycle) has
+        // none of that module's imports bound, so both keep only their
+        // evaluated members.
+        let module_entries: Vec<Entry> = if depth == 0
+            || requested_output_fields.is_some()
+            || self.inherits_unfinished_module(path)
+        {
+            Vec::new()
+        } else {
+            effective_late_properties
+                .values()
+                .map(|prop| Entry::Property(Arc::clone(prop)))
+                .collect()
+        };
+        let source = if module_entries.is_empty()
+            && deprecated.is_empty()
+            && poisoned_members.is_empty()
+            && !is_abstract
+            && module_annotations.is_none()
+            && hidden_members.is_empty()
+            // An imported module keeps its classes as members, which only a
+            // module's source tells from a property when it is amended.
+            && (depth == 0 || class_names.is_empty())
+        {
+            None
+        } else {
+            Some(Arc::new(ObjectSource {
+                entries: module_entries.into(),
+                captured: SourceScope::lazy(&own_scope, Vec::new(), Vec::new()),
+                body_members: HashSet::default(),
+                hidden_members,
+                is_open: true,
+                is_abstract,
+                type_name: None,
+                // An abstract module records its name for the `new` error.
+                type_identity: is_abstract.then(|| module_display_name(module, path)),
+                parent_type_names: Vec::new(),
+                parent_type_identities: Vec::new(),
+                entry_scopes: Vec::new(),
+                evaluated_properties: Vec::new(),
+                elements: Vec::new(),
+                mapping_value_types: Vec::new(),
+                deprecated,
+                declared_as: None,
+                poisoned_members: (!poisoned_members.is_empty())
+                    .then(|| Arc::new(poisoned_members)),
+                module_annotations: module_annotations.clone(),
+                kind: ObjectKind::Object,
+                is_parsed_json: false,
+                is_module: true,
+                prototype: None,
+            }))
+        };
         let type_aliases = own_scope.flatten_type_aliases();
         let alias_definers = self.inherited_alias_definers(module, path, &type_aliases);
         let exported_types = self.exported_types(module, path);

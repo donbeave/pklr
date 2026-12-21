@@ -112,20 +112,18 @@ impl Evaluator {
         if let Some(expr) = &prop.value {
             // `x: T = new { ... }` amends T's default, so an untyped `new`
             // takes its parent from the declared type.
-            let mut value = match &prop.type_ann {
-                Some(ty) if parser::has_untyped_result_new(expr) && !type_is_any(ty) => {
-                    let mut inferred = expr.clone();
-                    if let Some(mixin) = parser::mixin_typed_new(expr, ty) {
-                        inferred = mixin;
-                    } else {
-                        parser::infer_method_return_new(&mut inferred, ty);
-                    }
-                    self.eval_expr(&inferred, scope, depth)?
-                }
+            let inferred = prop
+                .type_ann
+                .as_ref()
+                .and_then(|ty| declared_result_new(expr, ty));
+            let mut value = match (&prop.type_ann, inferred) {
+                (_, Some(inferred)) => self.eval_expr(&inferred, scope, depth)?,
                 // `x: Mapping<K, A | B> = new Mapping<K, A> {} + { ... }`: the
                 // declared type, not the default's own type arguments, decides
                 // what the amended entries may be.
-                Some(ty) if builds_mapping(expr) && matches!(expr, Expr::Binop(BinOp::Add, ..)) => {
+                (Some(ty), None)
+                    if builds_mapping(expr) && matches!(expr, Expr::Binop(BinOp::Add, ..)) =>
+                {
                     self.eval_declared_mapping_amendment(expr, ty, scope, depth)?
                 }
                 _ => self.eval_expr(expr, scope, depth)?,
@@ -2341,9 +2339,9 @@ impl Evaluator {
     /// Whether `cx` is the body of a class or of an instance of one.
     fn is_class_body(&self, cx: &BodyContext) -> bool {
         self.is_class_template(cx)
-            || cx
-                .inherited_source
-                .is_some_and(|source| source.type_name.is_some() || source.type_identity.is_some())
+            || cx.inherited_source.is_some_and(|source| {
+                source.type_name.is_some() || source.type_identity.is_some() || source.is_module
+            })
     }
 
     /// Record the error `this.name` raises for each member a class or instance

@@ -1,0 +1,5 @@
+import "lib.pkl"
+x = (lib) { lim = 20; x = 15; port = 3 }
+y = new lib { name = "m" }
+z: lib = new { x = 9 }
+w = (z) { lim = 100 }

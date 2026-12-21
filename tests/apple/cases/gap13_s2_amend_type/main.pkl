@@ -1,0 +1,2 @@
+import "lib.pkl"
+x = (lib) { name = 5 }

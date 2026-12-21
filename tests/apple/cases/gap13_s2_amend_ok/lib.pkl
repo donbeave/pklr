@@ -1,0 +1,4 @@
+port: Int(this > 0) = 1
+name: String = "n"
+lim: Int = 10
+x: Int(this < lim) = 5

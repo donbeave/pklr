@@ -1,0 +1,3 @@
+import "lib.pkl"
+class H { l: lib = new {} }
+h = new H { l { port = -1 } }

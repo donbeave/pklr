@@ -1,0 +1,2 @@
+import "lib.pkl"
+y = new lib { port = -1 }

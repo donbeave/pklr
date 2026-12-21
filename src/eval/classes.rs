@@ -1221,12 +1221,12 @@ pub(super) fn check_instantiable(
                 && source.type_name.as_deref() != Some(type_name)
                 && scope.get_type_alias(type_name).is_none()
                 && scope.get(&type_alias_marker(type_name)).is_none()
-                // Module metadata is carried on a source without entries,
-                // whereas an ordinary object has its declaration body here.
+                // A module is a type; module metadata is carried on a source
+                // without entries, whereas an ordinary object has its
+                // declaration body here.
+                && !source.is_module
                 && !(source.entries.is_empty()
-                    && (source.poisoned_members.is_some()
-                            || !source.deprecated.is_empty()
-                            || source.is_module)) =>
+                    && (source.poisoned_members.is_some() || !source.deprecated.is_empty())) =>
         {
             Err(Error::Eval(format!(
                 "Expected `{type_name}` to be a type, but it is not."

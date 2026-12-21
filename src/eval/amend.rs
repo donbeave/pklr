@@ -243,6 +243,13 @@ impl Evaluator {
             self.amend_prototype_members(prototype, overlay_entries, &mut amendment_scope)
         });
         let overlay_entries = rewritten_overlay.as_deref().unwrap_or(overlay_entries);
+        let declared_defaults = self.declared_class_defaults(
+            base_map,
+            base_source,
+            overlay_entries,
+            &mut amendment_scope,
+        );
+        let overlay_entries = declared_defaults.as_deref().unwrap_or(overlay_entries);
         let overlay_assigned_properties = overlay_entries
             .iter()
             .filter_map(|entry| match entry {
@@ -1027,8 +1034,93 @@ impl Evaluator {
                 new_src.kind = ObjectKind::Mapping;
                 Ok(Value::Object(map, Some(Arc::new(new_src))))
             }
+            // An amended module is still an instance of the module's class.
+            (None, Value::Object(map, Some(src))) if base_source.is_module && !src.is_module => {
+                let mut new_src = Arc::unwrap_or_clone(src);
+                new_src.is_module = true;
+                Ok(Value::Object(map, Some(Arc::new(new_src))))
+            }
             (_, other) => Ok(other),
         }
+    }
+
+    /// `overlay_entries` with each body that amends a member the base declares
+    /// with a class type but gives no value (`with: With?` amended by
+    /// `with { ... }`) made to amend that class's default. The class is
+    /// resolved where the member was declared, which the amending scope may
+    /// not see. `None` when no body needs it.
+    fn declared_class_defaults(
+        &self,
+        base_map: &ObjectMap,
+        base_source: &ObjectSource,
+        overlay_entries: &[Entry],
+        amendment_scope: &mut CapturedScope,
+    ) -> Option<Vec<Entry>> {
+        let mut rewritten: Option<Vec<Entry>> = None;
+        for (position, entry) in overlay_entries.iter().enumerate() {
+            let Entry::Property(prop) = entry else {
+                continue;
+            };
+            let Some(body) = &prop.body else {
+                continue;
+            };
+            if prop.value.is_some()
+                || prop.type_ann.is_some()
+                || has_modifier(&prop.modifiers, Modifier::Local)
+                || base_map
+                    .get(prop.name.as_ref())
+                    .is_some_and(|value| !is_null_value(value))
+            {
+                continue;
+            }
+            let declarations = || {
+                base_source
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, base)| match base {
+                        Entry::Property(base)
+                            if base.name == prop.name
+                                && !has_modifier(&base.modifiers, Modifier::Local) =>
+                        {
+                            Some((index, base))
+                        }
+                        _ => None,
+                    })
+            };
+            if declarations().any(|(_, base)| base.value.is_some() || base.body.is_some()) {
+                continue;
+            }
+            let Some((index, ty)) = declarations()
+                .filter_map(|(index, base)| base.type_ann.as_ref().map(|ty| (index, ty)))
+                .last()
+            else {
+                continue;
+            };
+            let declaring = match base_source.entry_scopes.get(index).and_then(Clone::clone) {
+                Some(captured) => restore_scope(&captured),
+                None => restore_scope(&capture_object_source_scope(base_source)),
+            };
+            let Some(default) = nullable_inner_default(ty, &declaring).filter(|default| {
+                matches!(default, Value::Object(_, Some(source)) if source.type_name.is_some())
+            }) else {
+                continue;
+            };
+            let binding = format!("#parent:{}", prop.name);
+            amendment_scope
+                .values
+                .insert(binding.as_str().into(), default);
+            let mut amended = (**prop).clone();
+            amended.body = None;
+            amended.value = Some(Expr::Binop(
+                BinOp::Add,
+                Box::new(Expr::Ident(binding.as_str().into())),
+                Box::new(Expr::ObjectBody(body.clone())),
+            ));
+            rewritten.get_or_insert_with(|| overlay_entries.to_vec())[position] =
+                Entry::Property(Arc::new(amended));
+        }
+        rewritten
     }
 
     /// Amend a class default without re-evaluating every unchanged member.

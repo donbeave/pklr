@@ -1054,6 +1054,20 @@ pub(super) fn type_is_any(ty: &crate::parser::TypeExpr) -> bool {
     }
 }
 
+/// `expr` with each untyped `new { ... }` in a result position built as the
+/// declared type `ty` (a `Mixin` one as a `Mixin`), as a typed property or
+/// `local` declares it; `None` when there is nothing to infer.
+pub(super) fn declared_result_new(expr: &Expr, ty: &crate::parser::TypeExpr) -> Option<Expr> {
+    if !crate::parser::has_untyped_result_new(expr) || type_is_any(ty) {
+        return None;
+    }
+    crate::parser::mixin_typed_new(expr, ty).or_else(|| {
+        let mut inferred = expr.clone();
+        crate::parser::infer_method_return_new(&mut inferred, ty);
+        Some(inferred)
+    })
+}
+
 /// Whether `entries`, including generator bodies, define a named member.
 pub(super) fn entries_define_members(entries: &[Entry]) -> bool {
     entries.iter().any(|entry| match entry {

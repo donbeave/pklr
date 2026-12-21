@@ -1,0 +1,2 @@
+import "lib.pkl"
+x = (lib) { p = -1 }
