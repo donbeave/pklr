@@ -433,8 +433,10 @@ impl Evaluator {
                 {
                     // Body amendment: keep base entry (for its value) AND overlay
                     // entry (for body amendment). eval_property will see the base
-                    // value in scope and amend it.
-                    merged.push(entry.clone());
+                    // value in scope and amend it. The base's body keeps
+                    // reading the locals the overlay declares again as the
+                    // base declared them.
+                    merged.push(shadow_local_reads(entry, &shadowed));
                     merged_entry_scopes.push(inherited_entry_scope.clone());
                     // A prior amendment leaves the original property and its
                     // body entry in ObjectSource. Preserve that chain, but add

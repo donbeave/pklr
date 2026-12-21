@@ -1,0 +1,4 @@
+obj {
+  local c = 1
+  inner { q = c + 1 }
+}
