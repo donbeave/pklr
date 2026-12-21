@@ -1,0 +1,3 @@
+class Item { n = 1 }
+typealias B = Item
+typealias A = B?(true)

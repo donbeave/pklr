@@ -605,8 +605,16 @@ impl Evaluator {
             while grown {
                 grown = false;
                 for (name, ty) in all_aliases.iter() {
+                    // An alias the module imported is keyed `lib#A` and written
+                    // `lib.A` in a body, which mentions both of its names.
+                    let (root, member) = name.split_once('#').unwrap_or((name, name));
                     if !chosen.contains_key(name)
-                        && chosen.values().any(|body| type_mentions(body, name))
+                        && chosen.values().any(|body| {
+                            type_mentions(body, name)
+                                || (name.contains('#')
+                                    && type_mentions(body, root)
+                                    && type_mentions(body, member))
+                        })
                     {
                         chosen.insert(name.clone(), ty.clone());
                         grown = true;
@@ -657,7 +665,10 @@ impl Evaluator {
             .collect();
         let bound = classes.into_inner();
         for (name, ty, reads_outer) in qualified {
-            scope.set_type_alias(format!("{alias}#{name}"), ty);
+            // The importer reaches an alias the module imported (`lib#A`) as
+            // `alias.lib.A`, which `alias_of` looks up as `alias#lib.A`.
+            let key = name.replacen('#', ".", 1);
+            scope.set_type_alias(format!("{alias}#{key}"), ty);
             // The qualified body drops the constraint that reads `outer`, so
             // the importer's bodies are told to bind it.
             if reads_outer {
