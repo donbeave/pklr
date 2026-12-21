@@ -1,0 +1,2 @@
+local function f(f) = if (f.apply(0) == 0) 42 else f((x) -> 0)
+res = f((x) -> 1)

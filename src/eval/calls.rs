@@ -322,10 +322,9 @@ impl Evaluator {
 
         // Evaluate the function expression
         let func_val = self.eval_expr(func_expr, scope, depth + 1)?;
-        let func_val = match func_val {
-            Value::Lambda(..) => func_val,
-            other => self_under_param(func_expr, scope).unwrap_or(other),
-        };
+        // A call names a function, never a value: a lambda a parameter of the
+        // same name holds is not called by `f(..)`, the function is.
+        let func_val = self_under_param(func_expr, scope).unwrap_or(func_val);
 
         // Lambda call
         if let Value::Lambda(params, body, captured) = func_val {
@@ -468,6 +467,11 @@ impl Evaluator {
             }
             for (i, param) in params.iter().enumerate() {
                 if let Some(arg) = evaled_args.get(i) {
+                    // A parameter named like a method of the object hides it
+                    // for a read of the name, not for a call of it.
+                    if let Some(method @ Value::Lambda(..)) = map.get(param.as_str()) {
+                        call_scope.set(self_under_param_key(param), method.clone());
+                    }
                     call_scope.declare(param, arg.clone());
                 }
             }
@@ -1632,7 +1636,7 @@ fn self_under_param(func_expr: &Expr, scope: &Scope) -> Option<Value> {
     let Expr::Ident(name) = func_expr else {
         return None;
     };
-    scope.get(&self_under_param_key(name)).cloned()
+    scope.get_beside(name, &self_under_param_key(name)).cloned()
 }
 
 /// A module's function runs on the module that calls it, which may extend the

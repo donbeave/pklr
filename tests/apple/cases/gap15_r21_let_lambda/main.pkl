@@ -1,0 +1,2 @@
+local function f(n: Int): Int = let (f = (x) -> x * 2) f.apply(n)
+res = f(4)

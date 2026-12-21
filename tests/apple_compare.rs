@@ -564,4 +564,12 @@ cases!(
     gap15_r12_base_outer,
     gap15_r12_plain,
     gap15_r12_listing,
+    gap15_r21_same_arity,
+    gap15_r21_diff_arity,
+    gap15_r21_untyped,
+    gap15_r21_method,
+    gap15_r21_nested_local,
+    gap15_r21_apply_param,
+    gap15_r21_let_lambda,
+    gap15_r21_lambda_param_call,
 );

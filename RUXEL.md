@@ -39,6 +39,11 @@ describes them.
   that calls a method of its class before the property; mutually recursive
   local functions; `Any` as a parameter type.
 - `gap01_module_member_in_amended_object`, `gap01_typed_object_local`.
+- `gap15_r21_let_call`: a call `f(..)` names a function, never a value, in
+  Apple pkl. pklr keeps functions and values in one namespace. A parameter
+  named like the function is told apart (the function is called), but a
+  `let` variable or a nested `local` that holds a lambda and is named like
+  the function still takes the call.
 - `(module) { ... }` and `(this) { ... }` in the module that is being
   evaluated (the main module, or an imported one amending its own `module`)
   skip the constraints of its typed members. A module value that an importer

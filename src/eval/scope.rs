@@ -989,6 +989,21 @@ impl Scope {
             .or_else(|| self.parent.as_ref().and_then(|p| p.get(name)))
     }
 
+    /// `sibling`, if the nearest level that binds `name` binds `sibling` too:
+    /// a binding made together with `name`, which a nearer binding of `name`
+    /// made on its own does not carry.
+    pub(super) fn get_beside(&self, name: &str, sibling: &str) -> Option<&Value> {
+        if self.poisoned.contains_key(name) {
+            return None;
+        }
+        if self.vars.contains_key(name) {
+            return self.vars.get(sibling);
+        }
+        self.parent
+            .as_ref()
+            .and_then(|p| p.get_beside(name, sibling))
+    }
+
     /// The poisoned names of this scope and its parents that no nearer
     /// binding replaces.
     pub(super) fn flatten_poisoned(&self) -> Vec<(Name, String)> {

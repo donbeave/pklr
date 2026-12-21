@@ -1,0 +1,6 @@
+local function f(f: (Any) -> Int): Int = if (f.apply(0) == 0) 42 else f((x) -> 0)
+a {
+  local function f(n: Int) = n + 100
+  v = f(1)
+}
+b = f((x) -> 1)

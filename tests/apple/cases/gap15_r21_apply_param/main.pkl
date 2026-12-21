@@ -1,0 +1,2 @@
+local function h(g: (Int) -> Int) = g.apply(2)
+res = h((x) -> x + 1)

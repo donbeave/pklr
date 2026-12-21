@@ -1,0 +1,2 @@
+local function f(g: (Int) -> Int, n: Int): Int = if (n <= 0) 0 else g.apply(n) + f(g, n - 1)
+res = f((x) -> x * 2, 3)

@@ -1,0 +1,4 @@
+class C {
+  function g(g: (Any) -> Int): Int = if (g.apply(0) == 0) 42 else g((x) -> 0)
+}
+res = new C {}.g((x) -> 1)
