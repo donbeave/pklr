@@ -48,6 +48,8 @@ fn modifier_name(modifier: &Modifier) -> Option<&'static str> {
     Some(match modifier {
         // `Modifier` has no `local`: a local declaration is not reflected on.
         Modifier::Local => return None,
+        // An override does not write the `hidden` it inherits.
+        Modifier::InheritedHidden => return None,
         Modifier::Const => "const",
         Modifier::Fixed => "fixed",
         Modifier::Hidden => "hidden",

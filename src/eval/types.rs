@@ -1139,6 +1139,12 @@ pub(super) fn has_modifier(mods: &[Modifier], target: Modifier) -> bool {
     mods.contains(&target)
 }
 
+/// Whether a property with these modifiers is left out of the output: it is
+/// declared `hidden`, or the declaration it overrides is.
+pub(super) fn is_hidden(mods: &[Modifier]) -> bool {
+    mods.contains(&Modifier::Hidden) || mods.contains(&Modifier::InheritedHidden)
+}
+
 /// The error for assigning or amending an inherited `const` or `fixed`
 /// property without redeclaring that modifier.
 pub(super) fn immutable_member_error(prop: &Property, inherited: &Property) -> Option<String> {

@@ -268,8 +268,7 @@ impl Evaluator {
                 // reads super.length while counting would re-enter this walk.
                 Entry::Property(prop) if has_modifier(&prop.modifiers, Modifier::Local) => {}
                 Entry::Property(prop)
-                    if &*prop.name != "default"
-                        && !has_modifier(&prop.modifiers, Modifier::Hidden) =>
+                    if &*prop.name != "default" && !is_hidden(&prop.modifiers) =>
                 {
                     keys.insert(prop.name.as_ref().into(), ());
                 }

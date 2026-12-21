@@ -464,10 +464,8 @@ impl Evaluator {
                     // `hidden` is declared on the class property. An overlay
                     // that assigns it (`new Step { staged = true }` or
                     // `(step) { staged = true }`) keeps it out of the output.
-                    if has_modifier(&prop.modifiers, Modifier::Hidden)
-                        && !has_modifier(&overlay_prop.modifiers, Modifier::Hidden)
-                    {
-                        overlay_prop.modifiers.push(Modifier::Hidden);
+                    if is_hidden(&prop.modifiers) && !is_hidden(&overlay_prop.modifiers) {
+                        overlay_prop.modifiers.push(Modifier::InheritedHidden);
                     }
                 }
                 merged.push(replacement);
@@ -690,7 +688,8 @@ impl Evaluator {
                     && prop.body.is_none()
                     && !assigned_property_names.contains(prop.name.as_ref())
                     && !map.contains_key(prop.name.as_ref())
-                    && ![Modifier::Hidden, Modifier::Local, Modifier::Abstract]
+                    && !is_hidden(&prop.modifiers)
+                    && ![Modifier::Local, Modifier::Abstract]
                         .into_iter()
                         .any(|m| has_modifier(&prop.modifiers, m))
                     && type_lacks_default(type_ann, &eval_scope)
@@ -895,7 +894,7 @@ impl Evaluator {
                         prop.name.clone(),
                         PoisonedMember {
                             message,
-                            rendered: !has_modifier(&prop.modifiers, Modifier::Hidden),
+                            rendered: !is_hidden(&prop.modifiers),
                         },
                     );
                 }
@@ -1164,8 +1163,8 @@ impl Evaluator {
                 .expect("eligible overlay has a base property");
             let mut prop = (*overlay).clone();
             prop.type_ann = base_prop.type_ann.clone();
-            if has_modifier(&base_prop.modifiers, Modifier::Hidden) {
-                prop.modifiers.push(Modifier::Hidden);
+            if is_hidden(&base_prop.modifiers) {
+                prop.modifiers.push(Modifier::InheritedHidden);
             }
             let value = match self.eval_property(&prop, current_scope, depth) {
                 Ok(value) => value.expect("valued overlay properties evaluate to a value"),

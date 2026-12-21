@@ -1091,7 +1091,7 @@ impl Evaluator {
                 inherit_hidden(typed_body.as_ref().unwrap_or(&module.body), |name| {
                     late_inherited_properties.iter().any(|parent| {
                         &*parent.name == name
-                            && has_modifier(&parent.modifiers, Modifier::Hidden)
+                            && is_hidden(&parent.modifiers)
                             && !has_modifier(&parent.modifiers, Modifier::Local)
                     })
                 })
@@ -1226,7 +1226,7 @@ impl Evaluator {
             if has_modifier(&prop.modifiers, Modifier::Local) {
                 continue;
             }
-            let rendered = !has_modifier(&prop.modifiers, Modifier::Hidden)
+            let rendered = !is_hidden(&prop.modifiers)
                 && requested_output_fields
                     .as_ref()
                     .is_none_or(|fields| fields.contains(&prop.name));
@@ -1474,7 +1474,7 @@ impl Evaluator {
             }
             for prop in effective_properties {
                 if let Some(message) = inherited_type_failures.get(prop.name.as_ref()) {
-                    let rendered = !has_modifier(&prop.modifiers, Modifier::Hidden)
+                    let rendered = !is_hidden(&prop.modifiers)
                         && requested_output_fields
                             .as_ref()
                             .is_none_or(|fields| fields.contains(&prop.name));
@@ -2296,7 +2296,7 @@ impl Evaluator {
                         );
                         scope.set(&prop.name, value.clone());
                         module_props_insert(scope, all_props, prop.name.clone(), value.clone());
-                        if !has_modifier(&prop.modifiers, Modifier::Hidden)
+                        if !is_hidden(&prop.modifiers)
                             && (depth > 0 || should_render_property_value(prop, &value))
                             && requested_output_fields
                                 .as_ref()
@@ -2382,7 +2382,7 @@ impl Evaluator {
                         }
                         change = change.then(all_props.get(prop.name.as_ref()), &value, can_stop);
                         module_props_insert(scope, all_props, prop.name.clone(), value.clone());
-                        if !has_modifier(&prop.modifiers, Modifier::Hidden)
+                        if !is_hidden(&prop.modifiers)
                             && (depth > 0 || should_render_property_value(prop, &value))
                             && requested_output_fields
                                 .as_ref()
@@ -2718,7 +2718,7 @@ impl Evaluator {
                         if std::mem::take(&mut self.module_arg_used)
                             && let Some(namespace) = &scope.type_namespace
                         {
-                            let hidden = has_modifier(&prop.modifiers, Modifier::Hidden);
+                            let hidden = is_hidden(&prop.modifiers);
                             let members = self
                                 .module_arg_members
                                 .entry(namespace.clone())

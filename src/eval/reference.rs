@@ -982,9 +982,7 @@ fn without_hidden(data: &Value) -> Value {
         .entries
         .iter()
         .filter_map(|entry| match entry {
-            crate::parser::Entry::Property(p)
-                if super::types::has_modifier(&p.modifiers, crate::parser::Modifier::Hidden) =>
-            {
+            crate::parser::Entry::Property(p) if super::types::is_hidden(&p.modifiers) => {
                 Some(&*p.name)
             }
             _ => None,

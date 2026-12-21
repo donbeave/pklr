@@ -1363,7 +1363,7 @@ impl Evaluator {
                 value.clone(),
             );
         }
-        if !has_modifier(&prop.modifiers, Modifier::Hidden) {
+        if !is_hidden(&prop.modifiers) {
             if recovered {
                 let index = st
                     .map
@@ -2397,7 +2397,7 @@ impl Evaluator {
                 inherited.entries.iter().any(|entry| {
                     matches!(entry, Entry::Property(prop)
                         if prop.name == *name
-                            && has_modifier(&prop.modifiers, Modifier::Hidden)
+                            && is_hidden(&prop.modifiers)
                             && !has_modifier(&prop.modifiers, Modifier::Local))
                 })
             });
@@ -2440,7 +2440,7 @@ impl Evaluator {
         if has_modifier(&prop.modifiers, Modifier::Local) {
             return;
         }
-        let rendered = !has_modifier(&prop.modifiers, Modifier::Hidden);
+        let rendered = !is_hidden(&prop.modifiers);
         // A class declaration is not output.
         self.rendered_member_failed |= rendered && !self.is_class_template(cx);
         // An operation that reads every member of a value looks for it.
@@ -3514,7 +3514,7 @@ fn drop_hidden_generated_members(map: &mut ObjectMap, generated: &ObjectMap, bas
         let hidden = base.iter().any(|entry| {
             matches!(entry, Entry::Property(prop)
                 if *prop.name == **key
-                    && has_modifier(&prop.modifiers, Modifier::Hidden)
+                    && is_hidden(&prop.modifiers)
                     && !has_modifier(&prop.modifiers, Modifier::Local))
         });
         if hidden {

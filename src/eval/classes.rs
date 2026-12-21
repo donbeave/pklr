@@ -111,7 +111,7 @@ impl Evaluator {
                 parent.entries.iter().any(|inherited| {
                     matches!(inherited, Entry::Property(p)
                         if &*p.name == name
-                            && has_modifier(&p.modifiers, Modifier::Hidden)
+                            && is_hidden(&p.modifiers)
                             && !has_modifier(&p.modifiers, Modifier::Local))
                 })
             }),
@@ -999,7 +999,7 @@ pub(super) fn inherit_hidden(body: &Body, hides: impl Fn(&str) -> bool) -> Optio
     let unhides = |entry: &Entry| match entry {
         Entry::Property(prop) => {
             !has_modifier(&prop.modifiers, Modifier::Local)
-                && !has_modifier(&prop.modifiers, Modifier::Hidden)
+                && !is_hidden(&prop.modifiers)
                 && hides(&prop.name)
         }
         _ => false,
@@ -1012,7 +1012,7 @@ pub(super) fn inherit_hidden(body: &Body, hides: impl Fn(&str) -> bool) -> Optio
             .map(|entry| match entry {
                 Entry::Property(prop) if unhides(entry) => {
                     let mut prop = (**prop).clone();
-                    prop.modifiers.push(Modifier::Hidden);
+                    prop.modifiers.push(Modifier::InheritedHidden);
                     Entry::Property(Arc::new(prop))
                 }
                 _ => entry.clone(),

@@ -164,6 +164,9 @@ pub enum Modifier {
     Abstract,
     Open,
     External,
+    /// Not written in the source: the property is hidden because the
+    /// declaration it overrides is, which an override cannot restate.
+    InheritedHidden,
 }
 
 #[derive(Debug, Clone, PartialEq)]
