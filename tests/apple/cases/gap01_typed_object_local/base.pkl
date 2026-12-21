@@ -1,0 +1,5 @@
+obj {
+  v = 80
+  local c: Int = v
+  w = c
+}

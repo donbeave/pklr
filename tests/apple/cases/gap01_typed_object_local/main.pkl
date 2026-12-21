@@ -1,0 +1,5 @@
+amends "base.pkl"
+obj {
+  v = 8080
+  z = 1
+}
