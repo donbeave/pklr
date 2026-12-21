@@ -226,6 +226,17 @@ impl TypeExpr {
         }
     }
 
+    /// Whether this names a type through a module, `m.Names`, which may stand
+    /// for a `Listing` or `Mapping` the parser cannot see.
+    pub(crate) fn names_qualified_type(&self) -> bool {
+        match self {
+            TypeExpr::Named(name) => name.contains('.'),
+            TypeExpr::Nullable(inner) => inner.names_qualified_type(),
+            TypeExpr::Union(alternatives) => alternatives.iter().any(Self::names_qualified_type),
+            _ => false,
+        }
+    }
+
     /// Whether this is a `Listing<...>` type, possibly nullable.
     pub(crate) fn is_listing_type(&self) -> bool {
         match self {
@@ -342,9 +353,10 @@ pub(crate) fn check_signature(
         if let Some(ty) = ty
             && !unchecked(ty)
         {
-            // A parameter that holds a `Listing` or `Mapping` is rebound to
-            // the value as checked, whose members are checked when read.
-            let bound = if ty.holds_lazy_collection() {
+            // A parameter that holds a `Listing` or `Mapping`, or may through an
+            // imported alias, is rebound to the value as checked, whose members
+            // are checked when read.
+            let bound = if ty.holds_lazy_collection() || ty.names_qualified_type() {
                 name.as_str()
             } else {
                 "_"

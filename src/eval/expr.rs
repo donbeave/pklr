@@ -945,8 +945,13 @@ impl Evaluator {
                         None => Ok(val),
                     };
                 }
-                if self.eager_param_checks == 0 && super::failed::type_holds_lazy(ty) {
-                    return self.coerce_lazy(val, ty, scope, depth);
+                if self.eager_param_checks == 0 {
+                    if super::failed::type_holds_lazy(ty) {
+                        return self.coerce_lazy(val, ty, scope, depth);
+                    }
+                    if let Some(target) = self.lazy_imported_alias(ty, scope) {
+                        return self.coerce_lazy(val, &target, scope, depth);
+                    }
                 }
                 if self.eval_argument_check(&val, ty, scope, depth, &mut Vec::new())? {
                     Ok(val)

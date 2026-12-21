@@ -1,0 +1,3 @@
+import "types.pkl" as t
+local function f(p: t.Names) = p[1]
+r = f(new Listing { "a"; 2 })

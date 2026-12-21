@@ -1,0 +1,4 @@
+import "types.pkl" as t
+l = new Listing { r.toString() }
+local function f(p: t.Names): Int = p.length
+r = f(l)

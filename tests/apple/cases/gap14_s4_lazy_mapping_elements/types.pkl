@@ -1,0 +1,2 @@
+typealias M = Mapping<String, Int>
+typealias Names = Listing<String>

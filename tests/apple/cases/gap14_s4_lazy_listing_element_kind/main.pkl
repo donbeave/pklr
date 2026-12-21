@@ -1,0 +1,3 @@
+import "types.pkl" as t
+local function f(p: t.Names): Int = p.length
+r = f(new Listing { 1 })

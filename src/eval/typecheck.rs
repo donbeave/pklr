@@ -47,6 +47,39 @@ impl Evaluator {
         self.saved_type_scope(&key, identity)
     }
 
+    /// `ty` with an imported alias that stands for a `Listing` or `Mapping` of
+    /// builtin types written out as that type, so the check reads its members
+    /// as they are used, as Pkl does, and not all at once. The alias is read
+    /// where its module declares it: a function's call scope does not bind it.
+    /// `None` when `ty` names no such alias.
+    pub(super) fn lazy_imported_alias(
+        &mut self,
+        ty: &crate::parser::TypeExpr,
+        scope: &Scope,
+    ) -> Option<crate::parser::TypeExpr> {
+        use crate::parser::TypeExpr;
+        match ty {
+            TypeExpr::Named(name) => {
+                let (root, member) = name.split_once('.')?;
+                let identity = scope.module_identity(root)?.clone();
+                let declaring = self.module_type_scope(&identity)?;
+                // A bound alias body keeps a generic as text, `Listing<String>`.
+                let target = match declaring.get_type_alias(member)? {
+                    TypeExpr::Named(text) if text.contains('<') => {
+                        crate::parser::parse_type_name(text).ok()?
+                    }
+                    other => other.clone(),
+                };
+                (target.holds_lazy_collection() && super::failed::names_only_builtins(&target))
+                    .then_some(target)
+            }
+            TypeExpr::Nullable(inner) => self
+                .lazy_imported_alias(inner, scope)
+                .map(|target| TypeExpr::Nullable(Box::new(target))),
+            _ => None,
+        }
+    }
+
     /// The scope the module saved under `key` resolves its own names in, for
     /// the module with the given identity.
     pub(super) fn saved_type_scope(&self, key: &Path, identity: &str) -> Option<Scope> {
