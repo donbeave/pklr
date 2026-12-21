@@ -1,0 +1,3 @@
+open class A { hidden h = 1; k = 3 }
+class B extends A { h = 5 }
+b = new B {}

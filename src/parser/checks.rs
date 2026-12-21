@@ -452,6 +452,7 @@ pub(super) fn modifier_name(modifier: &Modifier) -> &'static str {
         Modifier::Const => "const",
         Modifier::Fixed => "fixed",
         Modifier::Hidden | Modifier::InheritedHidden => "hidden",
+        Modifier::InheritedVisible => "",
         Modifier::Abstract => "abstract",
         Modifier::Open => "open",
         Modifier::External => "external",

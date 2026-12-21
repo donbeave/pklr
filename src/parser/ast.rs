@@ -167,6 +167,9 @@ pub enum Modifier {
     /// Not written in the source: the property is hidden because the
     /// declaration it overrides is, which an override cannot restate.
     InheritedHidden,
+    /// Not written in the source: the property renders, though it is written
+    /// `hidden`, because the declaration it overrides does.
+    InheritedVisible,
 }
 
 #[derive(Debug, Clone, PartialEq)]

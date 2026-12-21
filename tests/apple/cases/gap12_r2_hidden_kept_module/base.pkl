@@ -1,0 +1,3 @@
+open module base
+hidden h = 1
+k = 3

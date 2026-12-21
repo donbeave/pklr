@@ -1,0 +1,3 @@
+extends "base.pkl"
+hidden h = 2
+v = h

@@ -1139,22 +1139,37 @@ pub(super) fn has_modifier(mods: &[Modifier], target: Modifier) -> bool {
     mods.contains(&target)
 }
 
-/// Whether a property with these modifiers is left out of the output: it is
-/// declared `hidden`, or the declaration it overrides is.
 /// Whether the class or module that `source` stands for declares the member
 /// `name` `hidden`: it is never rendered, however an amendment assigns it.
 pub(super) fn declares_hidden(source: &ObjectSource, name: &str) -> bool {
     source.hides(name)
-        || source.entries.iter().any(|entry| {
-            matches!(entry, Entry::Property(prop)
-                if &*prop.name == name
-                    && is_hidden(&prop.modifiers)
-                    && !has_modifier(&prop.modifiers, Modifier::Local))
-        })
+        || declared_hidden(
+            source.entries.iter().filter_map(|entry| match entry {
+                Entry::Property(prop) => Some(&**prop),
+                _ => None,
+            }),
+            name,
+        ) == Some(true)
 }
 
+/// Whether the declaration of `name` among `declarations`, base-most first,
+/// is `hidden`: the first one that is not `local` decides, as a redeclaration
+/// cannot hide a member its base renders. `None` when none declares it.
+pub(super) fn declared_hidden<'a>(
+    declarations: impl IntoIterator<Item = &'a Property>,
+    name: &str,
+) -> Option<bool> {
+    declarations
+        .into_iter()
+        .find(|prop| &*prop.name == name && !has_modifier(&prop.modifiers, Modifier::Local))
+        .map(|prop| is_hidden(&prop.modifiers))
+}
+
+/// Whether a property with these modifiers is left out of the output: it is
+/// declared `hidden`, or the declaration it overrides is.
 pub(super) fn is_hidden(mods: &[Modifier]) -> bool {
-    mods.contains(&Modifier::Hidden) || mods.contains(&Modifier::InheritedHidden)
+    !mods.contains(&Modifier::InheritedVisible)
+        && (mods.contains(&Modifier::Hidden) || mods.contains(&Modifier::InheritedHidden))
 }
 
 /// The error for assigning or amending an inherited `const` or `fixed`

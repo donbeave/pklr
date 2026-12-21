@@ -1107,11 +1107,7 @@ impl Evaluator {
         let hidden_body = (module.amends.is_some() || module.extends.is_some())
             .then(|| {
                 inherit_hidden(typed_body.as_ref().unwrap_or(&module.body), |name| {
-                    late_inherited_properties.iter().any(|parent| {
-                        &*parent.name == name
-                            && is_hidden(&parent.modifiers)
-                            && !has_modifier(&parent.modifiers, Modifier::Local)
-                    })
+                    declared_hidden(late_inherited_properties.iter().map(|prop| &**prop), name)
                 })
             })
             .flatten();
@@ -1156,16 +1152,17 @@ impl Evaluator {
 
         // A hidden member is declared by the module (or one it extends), so
         // an amendment of this module's value cannot make it render.
-        let hidden_members: HashSet<Arc<str>> = late_inherited_properties
-            .iter()
-            .map(|prop| &**prop)
-            .chain(body.iter().filter_map(|entry| match entry {
-                Entry::Property(prop) => Some(&**prop),
-                _ => None,
-            }))
-            .filter(|prop| {
-                is_hidden(&prop.modifiers) && !has_modifier(&prop.modifiers, Modifier::Local)
-            })
+        let declarations =
+            late_inherited_properties
+                .iter()
+                .map(|prop| &**prop)
+                .chain(body.iter().filter_map(|entry| match entry {
+                    Entry::Property(prop) => Some(&**prop),
+                    _ => None,
+                }));
+        let hidden_members: HashSet<Arc<str>> = declarations
+            .clone()
+            .filter(|prop| declared_hidden(declarations.clone(), &prop.name) == Some(true))
             .map(|prop| prop.name.clone())
             .collect();
         if !hidden_members.is_empty() {

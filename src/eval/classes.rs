@@ -108,12 +108,13 @@ impl Evaluator {
         let body = typed_body.as_ref().unwrap_or(body);
         let hidden_body = match &parent_val {
             Some(Value::Object(_, Some(parent))) => inherit_hidden(body, |name| {
-                parent.entries.iter().any(|inherited| {
-                    matches!(inherited, Entry::Property(p)
-                        if &*p.name == name
-                            && is_hidden(&p.modifiers)
-                            && !has_modifier(&p.modifiers, Modifier::Local))
-                })
+                declared_hidden(
+                    parent.entries.iter().filter_map(|entry| match entry {
+                        Entry::Property(prop) => Some(&**prop),
+                        _ => None,
+                    }),
+                    name,
+                )
             }),
             _ => None,
         };
@@ -989,30 +990,36 @@ pub(super) const ABSTRACT_STDLIB_CLASSES: &[&str] = &[
 /// Standard library classes that are neither `open` nor `abstract`.
 pub(super) const CLOSED_STDLIB_CLASSES: &[&str] = &["Dynamic", "Listing", "Mapping"];
 
-/// A property a subclass redeclares must keep its parent's `const` and `fixed`
-/// modifiers, and may not add them.
-/// `body` with the `hidden` modifier on each property that a base declared
-/// hidden (`hides`), or `None` when none needs it. A module or class that
-/// assigns such a property cannot repeat the modifier, but it stays out of
-/// the output.
-pub(super) fn inherit_hidden(body: &Body, hides: impl Fn(&str) -> bool) -> Option<Body> {
-    let unhides = |entry: &Entry| match entry {
-        Entry::Property(prop) => {
-            !has_modifier(&prop.modifiers, Modifier::Local)
-                && !is_hidden(&prop.modifiers)
-                && hides(&prop.name)
+/// `body` with each property that redeclares an inherited one hidden exactly
+/// when the declaration it redeclares is: `declared_hidden` tells, for a name,
+/// whether the declaring (base-most) declaration is `hidden`, and `None` when
+/// nothing inherited declares it. A later `hidden` cannot hide a member its
+/// base renders, and a body that assigns a hidden member cannot repeat the
+/// modifier, but the member stays out of the output. `None` when no property
+/// needs either.
+pub(super) fn inherit_hidden(
+    body: &Body,
+    declared_hidden: impl Fn(&str) -> Option<bool>,
+) -> Option<Body> {
+    let corrected = |entry: &Entry| match entry {
+        Entry::Property(prop) if !has_modifier(&prop.modifiers, Modifier::Local) => {
+            declared_hidden(&prop.name).filter(|&hidden| hidden != is_hidden(&prop.modifiers))
         }
-        _ => false,
+        _ => None,
     };
-    if !body.iter().any(unhides) {
+    if !body.iter().any(|entry| corrected(entry).is_some()) {
         return None;
     }
     Some(
         body.iter()
-            .map(|entry| match entry {
-                Entry::Property(prop) if unhides(entry) => {
+            .map(|entry| match (entry, corrected(entry)) {
+                (Entry::Property(prop), Some(hidden)) => {
                     let mut prop = (**prop).clone();
-                    prop.modifiers.push(Modifier::InheritedHidden);
+                    prop.modifiers.push(if hidden {
+                        Modifier::InheritedHidden
+                    } else {
+                        Modifier::InheritedVisible
+                    });
                     Entry::Property(Arc::new(prop))
                 }
                 _ => entry.clone(),
@@ -1022,6 +1029,8 @@ pub(super) fn inherit_hidden(body: &Body, hides: impl Fn(&str) -> bool) -> Optio
     )
 }
 
+/// A property a subclass redeclares must keep its parent's `const` and `fixed`
+/// modifiers, and may not add them.
 fn check_override_modifiers(body: &[Entry], parent: &ObjectSource) -> Result<()> {
     for entry in body {
         let Entry::Property(prop) = entry else {

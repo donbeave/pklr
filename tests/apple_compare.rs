@@ -460,4 +460,8 @@ cases!(
     gap12_r1_null_paren_typed,
     gap12_r1_null_union_opt,
     gap12_r1_null_untyped,
+    gap12_r2_hidden_kept_class,
+    gap12_r2_hidden_kept_module,
+    gap12_r2_hidden_redecl_class,
+    gap12_r2_hidden_redecl_module,
 );
