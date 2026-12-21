@@ -1259,22 +1259,29 @@ pub(super) fn object_class_name(
             type_name: Some(class),
             type_identity,
             ..
-        }) => match type_identity
-            .as_deref()
-            .and_then(|identity| identity.strip_suffix(class.as_str())?.strip_suffix('.'))
-        {
-            Some(module) => {
-                let module = module_names
-                    .and_then(|names| names.get(module).map(String::as_str))
-                    .unwrap_or_else(|| {
-                        let file = module.rsplit(['/', '\\']).next().unwrap_or(module);
-                        file.strip_suffix(".pkl").unwrap_or(file)
-                    });
-                format!("{module}#{class}")
-            }
-            None => class.clone(),
-        },
+        }) => class_display_name(class, type_identity.as_deref(), module_names),
         _ => "Dynamic".to_string(),
+    }
+}
+
+/// Class `class` as Pkl names it in errors: qualified by the module that
+/// declares it, which `type_identity` records.
+pub(super) fn class_display_name(
+    class: &str,
+    type_identity: Option<&str>,
+    module_names: Option<&HashMap<String, String>>,
+) -> String {
+    match type_identity.and_then(|identity| identity.strip_suffix(class)?.strip_suffix('.')) {
+        Some(module) => {
+            let module = module_names
+                .and_then(|names| names.get(module).map(String::as_str))
+                .unwrap_or_else(|| {
+                    let file = module.rsplit(['/', '\\']).next().unwrap_or(module);
+                    file.strip_suffix(".pkl").unwrap_or(file)
+                });
+            format!("{module}#{class}")
+        }
+        None => class.to_string(),
     }
 }
 
@@ -1747,7 +1754,7 @@ pub(super) fn value_is_class_type(val: &Value, name: &str, scope: &Scope) -> Opt
             // A module's own value, as seen from inside it, has no source.
             Value::Object(_, None) => true,
             Value::Object(_, Some(source)) => {
-                source.is_module
+                source.is_module()
                     || (source.kind == ObjectKind::Object
                         && source.type_name.is_none()
                         && source.type_identity.is_none())
@@ -1760,7 +1767,7 @@ pub(super) fn value_is_class_type(val: &Value, name: &str, scope: &Scope) -> Opt
     };
     // An imported module is a type, but its value tracks no class: a source it
     // carries holds metadata only, as a value without one does.
-    if expected_source.is_module {
+    if expected_source.is_module() {
         return None;
     }
     let Some(expected_type_identity) = expected_source.type_identity.as_ref() else {
@@ -1798,12 +1805,12 @@ fn is_untyped_dynamic_object(val: &Value) -> bool {
 /// Whether `val` is an instance of a class or a module, which is `Typed`:
 /// not a `Map`, `Dynamic`, `Mapping` or `Class`.
 fn is_module_value(val: &Value) -> bool {
-    matches!(val, Value::Object(_, Some(source)) if source.is_module)
+    matches!(val, Value::Object(_, Some(source)) if source.is_module())
 }
 
 fn is_typed_object(val: &Value) -> bool {
     matches!(val, Value::Object(_, Some(source))
-        if source.is_module
+        if source.is_module()
             || (source.kind == ObjectKind::Object
                 && (source.type_name.is_some() || source.type_identity.is_some())))
 }

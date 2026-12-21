@@ -731,7 +731,7 @@ pub(super) fn mapping_source() -> ObjectSource {
         declared_as: None,
         kind: ObjectKind::Mapping,
         is_parsed_json: false,
-        is_module: false,
+        module: None,
         module_path: None,
         prototype: None,
     }
@@ -876,50 +876,6 @@ pub(super) fn collect_mapping_value_type_names(
             }
         }
     }
-}
-
-pub(super) fn validate_new_object_body(
-    type_name: &str,
-    entries: &[Entry],
-    base_src: &ObjectSource,
-) -> Result<()> {
-    if base_src.is_open {
-        return Ok(());
-    }
-
-    let base_names: HashSet<Name> = base_src
-        .entries
-        .iter()
-        .filter_map(|entry| {
-            if let Entry::Property(prop) = entry {
-                Some(prop.name.clone())
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    for entry in entries {
-        match entry {
-            Entry::Property(prop)
-                if !has_modifier(&prop.modifiers, Modifier::Local)
-                    && !base_names.contains(&prop.name) =>
-            {
-                return Err(Error::Eval(format!(
-                    "cannot add property '{}' to non-open class {type_name}",
-                    prop.name
-                )));
-            }
-            Entry::DynProperty(Expr::String(key), _) if !base_names.contains(&**key) => {
-                return Err(Error::Eval(format!(
-                    "cannot add property '{key}' to non-open class {type_name}"
-                )));
-            }
-            _ => {}
-        }
-    }
-
-    Ok(())
 }
 
 /// Whether `entries` (including what their generators produce) consist of
@@ -1521,8 +1477,13 @@ impl Evaluator {
                             default_template.as_ref()
                             && let Some(body) = mapping_entry_body(val_expr)
                         {
-                            if let Expr::New(Some(type_name), _, _) = val_expr {
-                                validate_new_object_body(type_name, body, src)?;
+                            if let Expr::New(Some(_), _, _) = val_expr {
+                                check_new_members(
+                                    Some(template_map),
+                                    src,
+                                    assigned_properties(body),
+                                    &ev.module_names,
+                                )?;
                             }
                             let mut result = if let Some(default_entries) =
                                 explicit_default_entries.as_ref()
@@ -1617,7 +1578,7 @@ impl Evaluator {
                                         declared_as: None,
                                         kind: ObjectKind::Object,
                                         is_parsed_json: false,
-                                        is_module: false,
+                                        module: None,
                                         module_path: None,
                                         prototype: None,
                                     },

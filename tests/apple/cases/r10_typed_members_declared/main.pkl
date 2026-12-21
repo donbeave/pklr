@@ -1,0 +1,9 @@
+import "l3.pkl"
+import "ch.pkl"
+class C { a = 1; hidden h = 2 }
+hiddenMember = (l3) { x = 9; h = 7 }.h
+amendsChain = (ch) { x = 3 }.x
+output_ = (l3) { output { text = "t" } }.output.text
+withLocal = (l3) { local q = 1; x = q }.x
+classHidden = (new C {}) { h = 5 }.h
+dynamicSpread = (l3) { ...new Dynamic { x = 5 } }.x

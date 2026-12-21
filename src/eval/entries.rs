@@ -694,7 +694,7 @@ impl Evaluator {
         // a member of: in a body that amends the module, the receiver, as
         // `this`. Entries written elsewhere keep the `module` they were
         // written under (see `update_object_bindings`).
-        let this_aliases = if inherited_source.is_some_and(|source| source.is_module) {
+        let this_aliases = if inherited_source.is_some_and(|source| source.is_module()) {
             vec![name_of("module")]
         } else {
             Vec::<Name>::new()
@@ -1037,7 +1037,7 @@ impl Evaluator {
             declared_as: None,
             kind: ObjectKind::Object,
             is_parsed_json: false,
-            is_module: false,
+            module: None,
             module_path: None,
             prototype: None,
         };
@@ -1443,6 +1443,18 @@ impl Evaluator {
                     }
                     self.raise_failed_spread(&val)?;
                 }
+                // A `Map` is no object to spread: a typed object takes only
+                // the properties of another object.
+                if let Value::Object(_, None) = &val
+                    && let Some(name) = cx
+                        .inherited_source
+                        .and_then(|inherited| typed_object_name(inherited, &self.module_names))
+                {
+                    return Err(Error::Eval(format!(
+                        "Cannot spread value of type `Map` into object of type `{name}`.\nValue: {}",
+                        super::render::display_value(&val)
+                    )));
+                }
                 match val {
                     Value::Object(m, source) => {
                         if let Some(inherited) = cx.inherited_source
@@ -1453,24 +1465,15 @@ impl Evaluator {
                         }
                         drop(active_scope);
                         check_spread_duplicates(cx, entry_index, &m)?;
-                        // An instance of a closed class has no members its class
-                        // does not declare, which a spread cannot add either.
-                        if let Some(inherited) = cx.inherited_source
-                            && !inherited.is_open
-                            && matches!(inherited.kind, ObjectKind::Object | ObjectKind::Class)
-                            && let Some(class) = &inherited.type_name
-                            && let Some(key) = m.keys().find(|key| {
-                                !inherited.entries.iter().any(|entry| {
-                                    matches!(entry, Entry::Property(p)
-                                        if *p.name == ***key
-                                            && !p.is_method
-                                            && !has_modifier(&p.modifiers, Modifier::Local))
-                                })
-                            })
-                        {
-                            return Err(Error::Eval(format!(
-                                "Cannot find property `{key}` in object of type `{class}`."
-                            )));
+                        // A typed object has no members it does not declare,
+                        // which a spread cannot add either.
+                        if let Some(inherited) = cx.inherited_source {
+                            check_new_members(
+                                None,
+                                inherited,
+                                m.keys().map(|key| &**key),
+                                &self.module_names,
+                            )?;
                         }
                         cx.entry_owners.release_this(&st.this_aliases);
                         props_extend_mapping(
@@ -1809,7 +1812,9 @@ impl Evaluator {
                     && (super::failed::is_deferrable_member_failure(&message)
                         || self.never_binds(cx, &message))
                 {
-                    st.child_scope.record_this_failure(&prop.name, &message);
+                    let rendered = !is_hidden(&prop.modifiers);
+                    st.child_scope
+                        .record_this_failure(&prop.name, &message, rendered);
                     forget_receiver_value(cx, st, &prop.name);
                 }
                 st.failed_properties.push((entry_index, message));
@@ -2084,7 +2089,7 @@ impl Evaluator {
                         declared_as: None,
                         kind: ObjectKind::Object,
                         is_parsed_json: false,
-                        is_module: false,
+                        module: None,
                         module_path: None,
                         prototype: None,
                     },
@@ -2142,11 +2147,14 @@ impl Evaluator {
             if let Some(message) = immutable_copied_member_error(defined.keys(), inherited) {
                 return Err(Error::Eval(message));
             }
-            // A generator's properties are the amended instance's own, so a
-            // closed class refuses one it does not declare.
-            if !defined.is_empty() {
-                check_generated_class_members(inherited, &defined)?;
-            }
+            // A generator's properties are the amended object's own, so a
+            // typed object refuses one it does not declare.
+            check_new_members(
+                None,
+                inherited,
+                defined.keys().map(|name| &**name),
+                &self.module_names,
+            )?;
         }
         if cx.track_dynamic_members {
             check_generated_duplicates(cx, entry_index, &defined)?;
@@ -2350,7 +2358,7 @@ impl Evaluator {
     fn is_class_body(&self, cx: &BodyContext) -> bool {
         self.is_class_template(cx)
             || cx.inherited_source.is_some_and(|source| {
-                source.type_name.is_some() || source.type_identity.is_some() || source.is_module
+                source.type_name.is_some() || source.type_identity.is_some() || source.is_module()
             })
     }
 
@@ -2381,7 +2389,8 @@ impl Evaluator {
             })
             .map(|prop| {
                 let message = undefined_property_message(&prop.name);
-                ((*prop.name).into(), Value::String(message.into()))
+                let value = this_failure_value(&message, !is_hidden(&prop.modifiers));
+                ((*prop.name).into(), value)
             })
             .collect();
         // Only a body that names `this` can read through it, and keeping the
@@ -2414,7 +2423,8 @@ impl Evaluator {
             let mut member = member.clone();
             member.rendered &= !hidden;
             st.child_scope.poison(name.clone(), member.message.clone());
-            st.child_scope.record_this_failure(name, &member.message);
+            st.child_scope
+                .record_this_failure(name, &member.message, member.rendered);
             st.map.shift_remove(&**name);
             // Nor may `this` keep the value an earlier definition gave it.
             if st.all_props.contains_key(&**name) {
@@ -2455,7 +2465,8 @@ impl Evaluator {
         self.rendered_member_failed |= rendered && !self.is_class_template(cx);
         // An operation that reads every member of a value looks for it.
         self.failed_seen |= rendered;
-        st.child_scope.record_this_failure(&prop.name, &message);
+        st.child_scope
+            .record_this_failure(&prop.name, &message, rendered);
         forget_receiver_value(cx, st, &prop.name);
         st.map.shift_remove(&*prop.name);
         st.deferred_members
@@ -3258,7 +3269,7 @@ impl ReceiverMembers<'_> {
             if !self.own.contains_key(&**name) {
                 failures.insert(
                     Arc::from(&**name),
-                    Value::String(member.message.as_str().into()),
+                    this_failure_value(&member.message, member.rendered),
                 );
             }
         }

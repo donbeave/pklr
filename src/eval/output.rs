@@ -119,6 +119,18 @@ class PropertiesRenderer {
     ),
 ];
 
+/// The classes of [`BASE_CLASSES`] whose members pklr does not declare: their
+/// members are provided natively, so their source cannot say which a body may
+/// assign.
+const UNDECLARED_BASE_CLASSES: &[&str] = &["ModuleOutput", "ConvertProperty"];
+
+/// Whether the `pkl:base` class `name` is declared, with all its properties,
+/// in [`BASE_CLASSES`]. The other `pkl:base` classes are native, and so are
+/// the rules for what an amendment of their instances may hold.
+pub(super) fn declares_base_class(name: &str) -> bool {
+    BUILTIN_CLASS_NAMES.contains(&name) && !UNDECLARED_BASE_CLASSES.contains(&name)
+}
+
 /// Names of the classes defined by [`BASE_CLASSES`].
 pub(super) const BUILTIN_CLASS_NAMES: &[&str] = &[
     "ModuleOutput",
@@ -1262,7 +1274,7 @@ fn module_object(
         declared_as: None,
         kind: crate::value::ObjectKind::Object,
         is_parsed_json: false,
-        is_module: false,
+        module: None,
         module_path: None,
         prototype: None,
     };

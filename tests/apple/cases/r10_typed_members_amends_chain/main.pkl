@@ -1,0 +1,2 @@
+import "ch.pkl"
+r = (ch) { z = 3 }

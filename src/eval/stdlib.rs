@@ -67,7 +67,7 @@ pub(super) fn typed_object(type_name: &str, members: ObjectMap) -> Value {
         declared_as: None,
         kind: ObjectKind::Object,
         is_parsed_json: false,
-        is_module: false,
+        module: None,
         module_path: None,
         prototype: None,
     };
@@ -290,7 +290,7 @@ pub(super) fn get_class(value: &Value) -> Result<Value> {
         // A module's class is a `ModuleClass`, which `toString()` shows by the
         // module's name.
         Value::Object(_, Some(source))
-            if source.is_module
+            if source.is_module()
                 && source
                     .type_identity
                     .as_deref()

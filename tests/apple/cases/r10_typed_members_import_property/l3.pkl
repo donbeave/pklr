@@ -1,0 +1,3 @@
+x = 1
+hidden h = 2
+local l = 3

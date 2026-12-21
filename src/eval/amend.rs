@@ -119,6 +119,10 @@ impl Evaluator {
             crate::stack::limit_hit();
             return Err(Error::Eval("maximum recursion depth exceeded".into()));
         }
+        // Every amendment of a typed object goes through here: `new C {}`,
+        // property bodies, entries of typed Mappings and Listings, and
+        // amended modules.
+        check_amendment_body(base_map, base_source, overlay_entries, &self.module_names)?;
         // A module object's source can carry only error metadata. It has no
         // entries to rebuild the object from, so amend the evaluated members.
         if base_source.is_metadata_only() {
@@ -144,10 +148,6 @@ impl Evaluator {
         )? {
             return Ok(value);
         }
-        // Every amendment of a class instance goes through here: `new C {}`,
-        // property bodies, and entries of typed Mappings and Listings.
-        check_no_elements(base_source, overlay_entries)?;
-        check_closed_class_members(base_map, base_source, overlay_entries)?;
         let base_entries = &base_source.entries;
         let base_scope = base_source.scope();
         // Build merged entry list preserving base order.
@@ -1035,9 +1035,9 @@ impl Evaluator {
                 Ok(Value::Object(map, Some(Arc::new(new_src))))
             }
             // An amended module is still an instance of the module's class.
-            (None, Value::Object(map, Some(src))) if base_source.is_module && !src.is_module => {
+            (None, Value::Object(map, Some(src))) if base_source.is_module() && !src.is_module() => {
                 let mut new_src = Arc::unwrap_or_clone(src);
-                new_src.is_module = true;
+                new_src.module = base_source.module.clone();
                 Ok(Value::Object(map, Some(Arc::new(new_src))))
             }
             (_, other) => Ok(other),
@@ -1507,6 +1507,10 @@ impl Evaluator {
             self.amending_open_modules.pop();
             return result;
         }
+        // An amendment of a typed object adds no member it does not declare.
+        if let Value::Object(base_map, Some(base_src)) = &base {
+            check_amendment_body(base_map, base_src, overlay_entries, &self.module_names)?;
+        }
         if overlay_entries
             .iter()
             .any(|entry| matches!(entry, Entry::Predicate(..)))
@@ -1644,7 +1648,6 @@ impl Evaluator {
         if let Value::Object(base_map, Some(base_src)) = &base
             && base_src.kind == ObjectKind::Mapping
         {
-            check_no_elements(base_src, overlay_entries)?;
             let defines_members = body_has(overlay_entries, &|entry| {
                 matches!(entry, Entry::Spread(_))
                     || matches!(entry, Entry::Property(prop) if &*prop.name == "default")
@@ -1791,7 +1794,6 @@ impl Evaluator {
             && !base_src.is_metadata_only()
             && !base_src.is_parsed_json
         {
-            check_no_elements(base_src, overlay_entries)?;
             let has_mapping_default = base_src
                 .entries
                 .iter()
@@ -2161,84 +2163,124 @@ impl Evaluator {
 /// The name a recorded function default is bound to in its saved source.
 const RECORDED_DEFAULT: &str = "#recorded-default";
 
-/// Refuses a property that an amendment adds to an instance (or the default)
-/// of a non-open class, which declares every member such an object can have.
-/// `new C { ... }` reports this before amending; this covers the other ways an
-/// instance is amended, such as an entry of a typed `Mapping` or a typed
-/// property amended from another module.
-fn check_closed_class_members(
-    base_map: &ObjectMap,
+/// Refuses a member that `names` would add to a typed object: a module, or an
+/// instance (or the default) of a class. A class being `open` lets it be
+/// extended, not its objects gain members: Pkl refuses `z` in
+/// `(new C {}) { z = 1 }` for an open `C` too. Every way of adding members
+/// (an amendment's own properties, a generator's, a spread's) checks here.
+pub(super) fn check_new_members<'a>(
+    base_map: Option<&ObjectMap>,
     base_source: &ObjectSource,
-    overlay_entries: &[Entry],
+    names: impl IntoIterator<Item = &'a str>,
+    module_names: &HashMap<String, String>,
 ) -> Result<()> {
-    let Some(type_name) = closed_class_name(base_source) else {
+    if !declares_members(base_source) {
         return Ok(());
-    };
-    for entry in overlay_entries {
-        let name = match entry {
-            Entry::Property(prop) if !has_modifier(&prop.modifiers, Modifier::Local) => &*prop.name,
-            Entry::DynProperty(Expr::String(key), _) => &**key,
-            _ => continue,
-        };
-        if !base_map.contains_key(name) && !class_declares(base_source, name) {
-            return Err(undeclared_property(name, type_name));
-        }
     }
-    Ok(())
-}
-
-/// Refuses a property that a `when` generator of an amendment adds to an
-/// instance of a non-open class, as [`check_closed_class_members`] refuses
-/// one written in the amendment itself. A generator's members are known only
-/// once its condition is evaluated, so they are checked as they are merged.
-#[inline(never)]
-pub(super) fn check_generated_class_members(
-    base_source: &ObjectSource,
-    generated: &ObjectMap,
-) -> Result<()> {
-    let Some(type_name) = closed_class_name(base_source) else {
-        return Ok(());
-    };
-    match generated
-        .keys()
-        .find(|name| !class_declares(base_source, name))
-    {
-        Some(name) => Err(undeclared_property(name, type_name)),
+    match names.into_iter().find(|name| {
+        !base_map.is_some_and(|map| map.contains_key(*name)) && !declares(base_source, name)
+    }) {
+        Some(name) => Err(Error::Eval(match &base_source.module {
+            Some(module) => format!("Cannot find property `{name}` in module `{}`.", module.name),
+            None => format!(
+                "Cannot find property `{name}` in object of type `{}`.",
+                typed_object_name(base_source, module_names).unwrap_or_default()
+            ),
+        })),
         None => Ok(()),
     }
 }
 
-/// The class of an object whose amendments may add no property: an instance
-/// (or the default) of a non-open class.
-fn closed_class_name(base_source: &ObjectSource) -> Option<&str> {
-    // A class extending `module` inherits declarations its source may not
-    // carry, so it is left alone, as `new C { ... }` leaves it.
-    if base_source.is_open
-        || base_source.is_module
-        || !matches!(base_source.kind, ObjectKind::Object | ObjectKind::Class)
-        || base_source.parent_type_names.iter().any(|n| n == "module")
-    {
-        return None;
+/// Refuses what a body amending `base` cannot hold: elements or entries in a
+/// typed object, and properties it does not declare. A native class of
+/// `pkl:base` (`Dynamic`, `Mapping`, `Duration`, ...) judges the body that
+/// amends it as it instantiates it.
+fn check_amendment_body(
+    base_map: &ObjectMap,
+    base: &ObjectSource,
+    entries: &[Entry],
+    module_names: &HashMap<String, String>,
+) -> Result<()> {
+    if base.kind == ObjectKind::Class && is_native_base_class(base) {
+        return Ok(());
     }
-    base_source.type_name.as_deref()
+    check_no_elements(base, entries)?;
+    check_new_members(Some(base_map), base, assigned_properties(entries), module_names)
 }
 
-/// Whether the source of a class instance declares or holds property `name`.
-fn class_declares(base_source: &ObjectSource, name: &str) -> bool {
-    base_source
-        .entries
-        .iter()
-        .any(|entry| matches!(entry, Entry::Property(prop) if &*prop.name == name))
-        || base_source
-            .evaluated_properties
-            .iter()
-            .any(|evaluated| &**evaluated == name)
+/// Whether `source` is of a `pkl:base` class whose members pklr does not
+/// declare in Pkl source.
+fn is_native_base_class(source: &ObjectSource) -> bool {
+    source.type_identity.as_deref().is_some_and(|identity| !declared_identity(identity))
 }
 
-fn undeclared_property(name: &str, type_name: &str) -> Error {
-    Error::Eval(format!(
-        "cannot add property '{name}' to non-open class {type_name}"
-    ))
+/// Whether the class `identity` names is declared in Pkl source: any class
+/// outside `pkl:base`, and those `pkl:base` classes pklr writes in Pkl.
+fn declared_identity(identity: &str) -> bool {
+    identity
+        .strip_prefix("pkl:base")
+        .and_then(|class| class.strip_prefix(['#', '.']))
+        .is_none_or(super::output::declares_base_class)
+}
+
+/// The name Pkl gives typed object `source` (a module or a class instance)
+/// in errors about its members; `None` for an untyped object.
+pub(super) fn typed_object_name(
+    source: &ObjectSource,
+    module_names: &HashMap<String, String>,
+) -> Option<String> {
+    match (&source.module, &source.type_name) {
+        (Some(module), _) => Some(module.name.to_string()),
+        (None, Some(class)) if matches!(source.kind, ObjectKind::Object | ObjectKind::Class) => {
+            Some(super::types::class_display_name(
+                class,
+                source.type_identity.as_deref(),
+                Some(module_names),
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// The properties an amendment body assigns, which the amended object must
+/// declare.
+pub(super) fn assigned_properties(entries: &[Entry]) -> impl Iterator<Item = &str> {
+    entries.iter().filter_map(|entry| match entry {
+        Entry::Property(prop)
+            if !prop.is_method && !has_modifier(&prop.modifiers, Modifier::Local) =>
+        {
+            Some(&*prop.name)
+        }
+        _ => None,
+    })
+}
+
+/// Whether `source` is an object whose members are its declarations: a module
+/// that carries them all, or a class instance. A partial module (one with a
+/// `module_path`) is checked once it is loaded whole. A class extending
+/// `module` inherits declarations its source may not carry, so it is left
+/// alone.
+fn declares_members(source: &ObjectSource) -> bool {
+    if let Some(module) = &source.module {
+        return module.declares_all && source.module_path.is_none();
+    }
+    source.type_name.is_some()
+        && matches!(source.kind, ObjectKind::Object | ObjectKind::Class)
+        && !source.parent_type_names.iter().any(|n| n == "module")
+        && !is_native_base_class(source)
+        && source.parent_type_identities.iter().all(|id| declared_identity(id))
+}
+
+/// Whether typed object `source` declares or holds property `name`.
+fn declares(source: &ObjectSource, name: &str) -> bool {
+    source.entries.iter().any(|entry| {
+        matches!(entry, Entry::Property(prop)
+            if &*prop.name == name
+                && !prop.is_method
+                && !has_modifier(&prop.modifiers, Modifier::Local))
+    }) || source.evaluated_properties.iter().any(|evaluated| &**evaluated == name)
+        || source.hidden_members.contains(name)
+        || (source.is_module() && name == "output")
 }
 
 /// The function `(function) { body }` evaluates to: one that calls `function`

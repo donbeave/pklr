@@ -1,0 +1,3 @@
+class C { a = 1 }
+c = new C {}
+r = (c) { ...Map("a", 5) }.a

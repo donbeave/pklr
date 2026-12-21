@@ -882,7 +882,7 @@ impl Evaluator {
                 // Hidden properties are not in `map`; they live in the scope.
                 let found = map
                     .get(wanted)
-                    .filter(|_| source.type_name.is_some() || source.is_module || evaluated)
+                    .filter(|_| source.type_name.is_some() || source.is_module() || evaluated)
                     .cloned()
                     .or_else(|| {
                         evaluated
@@ -909,7 +909,7 @@ impl Evaluator {
             }
             // A module is `Typed`, which has no `toList()`.
             (Value::Object(_, source), "toList")
-                if !source.as_ref().is_some_and(|source| source.is_module) =>
+                if !source.as_ref().is_some_and(|source| source.is_module()) =>
             {
                 Ok(Some(obj.clone()))
             }
@@ -918,7 +918,7 @@ impl Evaluator {
             (Value::Object(_, Some(source)), "toDynamic")
                 if source.kind == ObjectKind::Mapping
                     || (source.kind != ObjectKind::Class
-                        && !source.is_module
+                        && !source.is_module()
                         && source.type_name.is_none()
                         && source.type_identity.is_none()) =>
             {

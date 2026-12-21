@@ -782,6 +782,7 @@ fn amended_object_uses_amendment_site_scope_for_overlay_entries() {
 const local collision = "definition"
 open class Item {
     inherited = collision
+    overlay: String
 }
 value = new Item {}
 "#,
@@ -1050,6 +1051,7 @@ fn repeated_amendment_keeps_each_entries_lexical_scope() {
 const local collision = "definition"
 open class Item {
     inherited = collision
+    overlay: String
 }
 item = new Item {}
 "#,
@@ -1091,6 +1093,8 @@ fn derived_class_amendment_keeps_parent_and_child_lexical_scopes() {
 const local collision = "parent"
 open class Parent {
     fromParent = collision
+    fromMiddle: String
+    fromMain: String
 }
 "#,
     )
@@ -1183,6 +1187,8 @@ fn nested_class_inheritance_keeps_each_definition_scope() {
 const local collision = "parent"
 open class Parent {
     fromParent = collision
+    fromMiddle: String
+    fromMain: String
 }
 "#,
     )
@@ -2901,7 +2907,7 @@ fn imported_class_reading_missing_module_property_reports_error() {
     // object from keeping its evaluated members.
     std::fs::write(
         dir.join("depx.pkl"),
-        "x = 1\nclass C { v = module.missing }\n",
+        "x = 1\ny = 0\nclass C { v = module.missing }\n",
     )
     .unwrap();
     std::fs::write(
@@ -4762,7 +4768,8 @@ fn relative_path_to_rejects_an_amended_module_argument() {
 fn relative_path_to_amended_module_argument_edge_cases() {
     let temp = TestTempDir::new("pklr_test_relative_path_to_amended_edges");
     let root = temp.path().join("root.pkl");
-    let msg = "Expected a module as argument, but got an object that amends a module.";
+    // Pkl checks the receiver first.
+    let msg = "Expected a module as the receiver, but got an object that amends a module.";
     // A wrapped call, and the amendment evaluated before the member.
     std::fs::write(
         &root,
@@ -4782,8 +4789,12 @@ fn relative_path_to_amended_module_argument_edge_cases() {
     assert_eq!(pklr::eval_to_json(&root).unwrap()["result"], 42);
 }
 
+// An amendment that adds nothing is the module itself in Pkl, so `module` in
+// its members is the module. pklr rebuilds a module still being evaluated
+// from its declarations, eagerly, and that rebuild amends the module.
 #[test]
-fn relative_path_to_amended_module_argument_with_unloaded_receiver() {
+#[ignore = "open divergence: pkl 0.33.1 gives [], pklr rebuilds the module being evaluated"]
+fn relative_path_to_module_through_an_empty_amendment() {
     let temp = TestTempDir::new("pklr_test_relative_path_to_amended_import");
     std::fs::write(temp.path().join("other.pkl"), "x = 1\n").unwrap();
     let root = temp.path().join("root.pkl");
@@ -4792,8 +4803,10 @@ fn relative_path_to_amended_module_argument_with_unloaded_receiver() {
         "hidden path = import(\"other.pkl\").relativePathTo(module)\nresult = (module) {}.path\n",
     )
     .unwrap();
-    let err = pklr::eval_to_json(&root).unwrap_err().to_string();
-    assert!(err.contains("Expected a module as argument"), "{err}");
+    assert_eq!(
+        pklr::eval_to_json(&root).unwrap()["result"],
+        serde_json::json!([])
+    );
 }
 
 /// Two imported modules that each declare a class of the same name: the

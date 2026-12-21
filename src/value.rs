@@ -416,12 +416,11 @@ pub struct ObjectSource {
     /// from a Pkl body. Such objects retain their evaluated members when
     /// amended, but still render as Dynamics.
     pub(crate) is_parsed_json: bool,
-    /// Whether this object is a module (one that carries a source only for
-    /// its deprecated or failed members), which is a `Typed` object and not
-    /// a `Dynamic`. A module's declared classes are members rather than
-    /// entries; a `Dynamic` or `Mapping` entry that holds a class is data even
-    /// when its key matches the class's name.
-    pub(crate) is_module: bool,
+    /// Set for a module, which is a `Typed` object and not a `Dynamic`. A
+    /// module's declared classes are members rather than entries; a `Dynamic`
+    /// or `Mapping` entry that holds a class is data even when its key
+    /// matches the class's name.
+    pub(crate) module: Option<ModuleIdentity>,
     /// For a module imported by path, the key its evaluated scope is saved
     /// under. A module value whose source holds no entries (it was evaluated
     /// for some of its fields, or while a module it inherits was unfinished)
@@ -472,12 +471,29 @@ pub(crate) struct PoisonedMember {
     pub(crate) rendered: bool,
 }
 
+/// What a module value's source says of the module.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ModuleIdentity {
+    /// The name Pkl gives the module in errors: that of the module it amends,
+    /// if it amends one.
+    pub(crate) name: Arc<str>,
+    /// Whether the source's entries declare every property of the module.
+    /// One that inherits a standard-library module also has the properties
+    /// that module declares, which pklr does not keep as entries.
+    pub(crate) declares_all: bool,
+}
+
 impl ObjectSource {
+    /// Whether this object is a module.
+    pub(crate) fn is_module(&self) -> bool {
+        self.module.is_some()
+    }
+
     /// Whether the object is a `Dynamic`: not a class instance, a module, a
     /// `Mapping` or a `Listing`.
     pub(crate) fn is_dynamic(&self) -> bool {
         self.type_name.is_none()
-            && !self.is_module
+            && !self.is_module()
             && self.kind.dynamic_as_object() == ObjectKind::Object
     }
 
@@ -549,7 +565,7 @@ impl ObjectSource {
                 || self.is_abstract
                 || self.module_annotations.is_some()
                 || !self.deprecated.is_empty()
-                || self.is_module
+                || self.is_module()
                 || (matches!(self.kind, ObjectKind::Mapping)
                     && self.mapping_value_types.is_empty()))
             && self.entries.is_empty()
@@ -1561,7 +1577,7 @@ impl Value {
         matches!(self, Value::Object(_, Some(source))
             if source.kind == ObjectKind::Class
                 && source.declared_as.as_deref() == Some(key))
-            && container.is_none_or(|container| container.is_module)
+            && container.is_none_or(|container| container.is_module())
     }
 
     /// Whether the member `key` of the object with source `container` is left
@@ -1910,7 +1926,7 @@ mod same_data_tests {
             module_annotations: None,
             kind: ObjectKind::Object,
             is_parsed_json: false,
-            is_module: false,
+            module: None,
             module_path: None,
             prototype: None,
         };

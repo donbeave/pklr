@@ -708,7 +708,7 @@ fn a_failed_generated_member_is_still_checked() {
         ),
         (
             "class C { n = 1 }\ny = new C { when (true) { zzz = throw(\"boom\") } }.n",
-            "cannot add property 'zzz' to non-open class C",
+            "Cannot find property `zzz` in object of type `",
         ),
         (
             "class C { n = 1; fixed f = 2 }\ny = new C { when (true) { f = throw(\"boom\") } }.n",

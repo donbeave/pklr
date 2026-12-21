@@ -2426,6 +2426,7 @@ Right = right.instance
 import "wrapper.pkl" as Wrapper
 open class Holder {
     left = Wrapper.Left.name
+    right: String
 }
 holder = new Holder {}
 "#,
@@ -3227,9 +3228,10 @@ fn sets_cannot_be_indexed() {
 // open modifier
 // ============================================================
 
+// `open` lets a class be extended; its instances gain no members all the same.
 #[test]
-fn open_class_allows_new_properties() {
-    let json = eval(
+fn open_class_rejects_new_properties() {
+    let msg = eval_fails(
         r#"
 open class Config {
     port: Int = 8080
@@ -3240,8 +3242,10 @@ x = new Config {
 }
 "#,
     );
-    assert_eq!(json["x"]["port"], 9090);
-    assert_eq!(json["x"]["host"], "localhost");
+    assert!(
+        msg.contains("Cannot find property `host` in object of type `"),
+        "{msg}"
+    );
 }
 
 #[test]
@@ -3257,8 +3261,10 @@ x = new Config {
 }
 "#,
     );
-    assert!(msg.contains("non-open"));
-    assert!(msg.contains("host"));
+    assert!(
+        msg.contains("Cannot find property `host` in object of type `"),
+        "{msg}"
+    );
 }
 
 #[test]
@@ -3295,23 +3301,28 @@ x = new Config {
 }
 "#,
     );
-    assert!(msg.contains("non-open"));
-    assert!(msg.contains("host"));
+    assert!(
+        msg.contains("Cannot find property `host` in object of type `"),
+        "{msg}"
+    );
 }
 
 #[test]
-fn non_open_class_rejects_undeclared_property_in_typed_mapping_entry() {
+fn class_rejects_undeclared_property_in_typed_mapping_entry() {
     // Issue #493: an entry of a typed `Mapping`, in either form, amends the
-    // value type's default and cannot add a property the class lacks.
-    for entry in [
-        r#"["a"] = new { aprove = true }"#,
-        r#"["a"] { aprove = true }"#,
+    // value type's default and cannot add a property the class lacks, open
+    // or not.
+    for (class, entry) in [
+        ("class", r#"["a"] = new { aprove = true }"#),
+        ("class", r#"["a"] { aprove = true }"#),
+        ("open class", r#"["a"] = new { aprove = true }"#),
+        ("open class", r#"["a"] { aprove = true }"#),
     ] {
         let msg = eval_fails(&format!(
-            "class N {{ approve: Boolean = false }}\nm: Mapping<String, N> = new {{ {entry} }}\n"
+            "{class} N {{ approve: Boolean = false }}\nm: Mapping<String, N> = new {{ {entry} }}\n"
         ));
         assert!(
-            msg.contains("cannot add property 'aprove' to non-open class"),
+            msg.contains("Cannot find property `aprove` in object of type `"),
             "{entry}: {msg}"
         );
     }
@@ -3329,23 +3340,21 @@ fn non_open_class_rejects_undeclared_property_in_amended_instance() {
     ] {
         let msg = eval_fails(src);
         assert!(
-            msg.contains("cannot add property 'aprove' to non-open class"),
+            msg.contains("Cannot find property `aprove` in object of type `"),
             "{src}: {msg}"
         );
     }
 }
 
 #[test]
-fn typed_mapping_entries_accept_declared_and_open_members() {
+fn typed_mapping_entries_accept_declared_members() {
     let json = eval(
         r#"
-open class O { approve: Boolean = false }
 open class P { base: Int = 1 }
 class C extends P { approve: Boolean = false }
 open class Q { a: Int = 1 }
 class R extends Q { extra: Int = 2 }
 class H { hidden h: Int = 1; n: Int = h }
-open1: Mapping<String, O> = new { ["a"] = new { aprove = true }; ["b"] { x = 1 } }
 dynamic: Mapping<String, Dynamic> = new { ["a"] = new { aprove = true } }
 untyped = new Mapping { ["a"] = new { aprove = true } }
 inherited: Mapping<String, C> = new { ["a"] = new { base = 2; approve = true }; ["b"] { base = 3 } }
@@ -3354,10 +3363,6 @@ locals: Mapping<String, H> = new { ["a"] { h = 5; local l = 2; n = h + l } }
 listing: Listing<C> = new { new { base = 9 } }
 amended = (inherited["a"]) { base = 4 }
 "#,
-    );
-    assert_eq!(
-        json["open1"],
-        serde_json::json!({"a": {"approve": false, "aprove": true}, "b": {"approve": false, "x": 1}})
     );
     assert_eq!(json["dynamic"], serde_json::json!({"a": {"aprove": true}}));
     assert_eq!(json["untyped"], serde_json::json!({"a": {"aprove": true}}));
@@ -3403,7 +3408,6 @@ md: Mapping<String, Dynamic>
         dir.join("mid.pkl"),
         r#"amends "Config.pkl"
 n { approve = true }
-o { extra = 1 }
 m { ["a"] { other = 2 } }
 md { ["a"] { anything = 1 } }
 "#,
@@ -3411,7 +3415,6 @@ md { ["a"] { anything = 1 } }
     .unwrap();
     let json = pklr::eval_to_json(&dir.join("mid.pkl")).unwrap();
     assert_eq!(json["n"], serde_json::json!({"approve": true, "other": 1}));
-    assert_eq!(json["o"], serde_json::json!({"approve": false, "extra": 1}));
     assert_eq!(
         json["m"],
         serde_json::json!({"a": {"approve": false, "other": 2}})
@@ -3421,6 +3424,7 @@ md { ["a"] { anything = 1 } }
         ("Config.pkl", "n { aprove = true }"),
         ("Config.pkl", "n = new { aprove = true }"),
         ("Config.pkl", "d { aprove = true }"),
+        ("Config.pkl", "o { aprove = true }"),
         ("Config.pkl", r#"m { ["a"] = new { aprove = true } }"#),
         ("Config.pkl", r#"m { ["a"] { aprove = true } }"#),
         ("mid.pkl", "n { aprove = true }"),
@@ -3431,15 +3435,17 @@ md { ["a"] { anything = 1 } }
             .expect_err(&format!("{base}: {body}"))
             .to_string();
         assert!(
-            err.contains("cannot add property 'aprove' to non-open class"),
+            err.contains("Cannot find property `aprove` in object of type `"),
             "{base}: {body}: {err}"
         );
     }
 }
 
 #[test]
-fn non_open_class_rejects_undeclared_property_from_when_generator() {
+fn class_rejects_undeclared_property_from_when_generator() {
     for src in [
+        // An open class.
+        "open class N { approve: Boolean = false }\nb = new N { when (true) { aprove = true } }\n",
         // An amend expression of an instance.
         "class N { approve: Boolean = false }\nb = (new N {}) { when (true) { aprove = true } }\n",
         // An entry of a typed mapping.
@@ -3453,22 +3459,20 @@ fn non_open_class_rejects_undeclared_property_from_when_generator() {
     ] {
         let msg = eval_fails(src);
         assert!(
-            msg.contains("cannot add property 'aprove' to non-open class N"),
+            msg.contains("Cannot find property `aprove` in object of type `") && msg.contains("#N`."),
             "{src}: {msg}"
         );
     }
 }
 
 #[test]
-fn when_generator_adds_declared_local_and_open_members() {
+fn when_generator_adds_declared_and_local_members() {
     let json = eval(
         r#"
 open class P { base: Int = 1 }
 class N extends P { approve: Boolean = false; name: String = "x" }
-open class O { approve: Boolean = false }
 a = new N { when (true) { approve = true; local l = "y"; name = l; base = 2 } }
 b = (a) { when (false) { aprove = true } else { name = "z" } }
-c = new O { when (true) { extra = 1 } }
 d = new Dynamic { when (true) { extra = 1 } }
 m: Mapping<String, N> = new { ["a"] { when (true) { when (true) { approve = true } } } }
 e = new N { when (false) { aprove = true } }
@@ -3482,7 +3486,6 @@ e = new N { when (false) { aprove = true } }
         json["b"],
         serde_json::json!({"approve": true, "base": 2, "name": "z"})
     );
-    assert_eq!(json["c"], serde_json::json!({"approve": false, "extra": 1}));
     assert_eq!(json["d"], serde_json::json!({"extra": 1}));
     assert_eq!(
         json["m"],
@@ -4171,13 +4174,13 @@ unrelated = expected + "!"
 holder { c = new C {} }
 viaFunction = module.make()
 later = "c"
-direct = new C { w = module.later }
+direct = new C { v = module.later }
 "#,
     );
     assert_eq!(val["unrelated"], "b!");
     assert_eq!(val["holder"]["c"], serde_json::json!({"v": "b"}));
     assert_eq!(val["viaFunction"], serde_json::json!({"v": "b"}));
-    assert_eq!(val["direct"], serde_json::json!({"v": "b", "w": "c"}));
+    assert_eq!(val["direct"], serde_json::json!({"v": "c"}));
 }
 
 #[test]

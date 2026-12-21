@@ -284,7 +284,7 @@ mod tests {
                 declared_as: None,
                 kind: crate::value::ObjectKind::Dynamic,
                 is_parsed_json: false,
-                is_module: false,
+                module: None,
                 module_path: None,
                 prototype: None,
             };

@@ -1343,8 +1343,8 @@ pub(super) fn listing_spread_values(value: Value) -> Result<Arc<Vec<Value>>> {
     }
 }
 
-/// Reject elements in a body that amends or instantiates a class: only
-/// Listings and Dynamic objects can have elements.
+/// Reject elements in a body that amends or instantiates a class or amends a
+/// module: only Listings and Dynamic objects can have elements.
 pub(super) fn check_no_elements(source: &ObjectSource, entries: &[Entry]) -> Result<()> {
     match &source.type_name {
         Some(type_name) => {
@@ -1364,7 +1364,10 @@ pub(super) fn check_no_elements(source: &ObjectSource, entries: &[Entry]) -> Res
         None if source.kind == ObjectKind::Mapping => {
             check_member_kinds("Mapping", "Mapping", entries, false)
         }
-        None => Ok(()),
+        None => match &source.module {
+            Some(module) => check_member_kinds(&module.name, &module.name, entries, true),
+            None => Ok(()),
+        },
     }
 }
 

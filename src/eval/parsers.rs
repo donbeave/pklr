@@ -335,7 +335,7 @@ pub(super) fn parsed_object(map: ObjectMap, use_mapping: bool) -> Value {
             ObjectKind::Object
         },
         is_parsed_json: true,
-        is_module: false,
+        module: None,
         module_path: None,
         prototype: None,
     };

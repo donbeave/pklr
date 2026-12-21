@@ -34,6 +34,24 @@ fn run(case: &str) {
     }
 }
 
+/// Cases pklr does not pass yet, which RUXEL.md names. The two chains would
+/// take minutes, so none is run.
+const OPEN: &[&str] = &[
+    "gap01_nested_local_reads_child",
+    "gap01_nested_local_reads_child_plain",
+    "gap02_lambda_before_method",
+    "gap03_extends_method",
+    "gap03_local_not_override",
+    "gap03_super_amend",
+    "gap03_super_read",
+    "gap03_two_levels_override",
+    "gap07_mutual",
+    "gap08_type_any",
+    "gap13_s2_chain_constrained",
+    "gap13_s2_chain_forward",
+    "gap13_s2_self_listing_amended",
+];
+
 macro_rules! cases {
     ($($name:ident),* $(,)?) => {
         $(
@@ -42,6 +60,24 @@ macro_rules! cases {
                 run(stringify!($name));
             }
         )*
+
+        /// A case directory that is neither run nor open is never compared.
+        #[test]
+        fn every_case_is_run_or_open() {
+            let run = [$(stringify!($name)),*];
+            let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/apple/cases");
+            let mut missing: Vec<String> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .filter(|case| !case.starts_with('.'))
+                .filter(|case| !run.contains(&case.as_str()) && !OPEN.contains(&case.as_str()))
+                .collect();
+            missing.sort();
+            assert!(missing.is_empty(), "cases neither run nor open: {missing:?}");
+            for case in run.iter().chain(OPEN) {
+                assert!(dir.join(case).join("main.pkl").is_file(), "{case} has no main.pkl");
+            }
+        }
     };
 }
 
@@ -593,8 +629,8 @@ cases!(
     gap15_r13_listing,
     gap15_r13_plain,
     gap15_r24_mapping,
-    // Round 10: a partial module never reaches a result, and a name is
-    // looked up in one order (RUXEL.md, "Partial modules" and "Names").
+    // Round 10: a partial module never reaches a result, and a name is,
+    // looked up in one order (RUXEL.md, "Partial modules" and "Names").,
     gap15_r13_alias,
     gap15_r21_let_call,
     gap16_f1_cache_poison,
@@ -644,4 +680,17 @@ cases!(
     r10_module_amend_open_local_function,
     r10_module_amend_open_method,
     r10_module_amend_self_module_read,
+    r10_failed_member_kept,
+    r10_typed_members_amends_chain,
+    r10_typed_members_declared,
+    r10_typed_members_empty_module,
+    r10_typed_members_generator,
+    r10_typed_members_import_element,
+    r10_typed_members_import_entry,
+    r10_typed_members_import_local,
+    r10_typed_members_import_property,
+    r10_typed_members_map_spread,
+    r10_typed_members_new_open_class,
+    r10_typed_members_open_class,
+    r10_typed_members_self,
 );

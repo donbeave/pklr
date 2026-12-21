@@ -68,6 +68,14 @@ describes them.
   itself (a Listing `x = new Listing { k; x[0] + 1 }`, a Mapping, a body
   `x { a = k; b = x.a + 1 }`, a member that reads such a member) keeps its
   own evaluated elements when the amender changes `k`.
+- Cases recorded in earlier rounds but never run by `tests/apple_compare.rs`
+  until round 10, which now refuses an unlisted case directory: an amended
+  module read through an importer loses inherited members
+  (`gap03_super_read`, `gap03_super_amend`, `gap03_extends_method`,
+  `gap03_local_not_override`, `gap03_two_levels_override`); a body local
+  reading a nested child (`gap01_nested_local_reads_child`, `_plain`); a
+  lambda or a function read before its declaration (`gap02_lambda_before_method`,
+  `gap07_mutual`); `new Any {}` is accepted (`gap08_type_any`).
 - `gap13_s2_chain_forward`: a chain of modules that amend one another's
   hidden members, where the member reads a `local` that reads a member
   declared later in its module, is still exponential in the chain's depth

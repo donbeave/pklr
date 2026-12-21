@@ -14,6 +14,28 @@ pub(super) type Name = Arc<str>;
 /// Hidden binding beside a `this`: an object of the messages that reading its
 /// members raises (see `Scope::this_failure`).
 pub(super) const THIS_FAILURES: &str = "\0pklr:this-failures";
+
+/// A recorded failure of a member of `this`, as `THIS_FAILURES` holds it: the
+/// message of a member that is output, as a string; of a hidden one, as a
+/// failed value. An amended copy of `this` keeps both, and only the first
+/// fails its output.
+pub(super) fn this_failure_value(message: &str, rendered: bool) -> Value {
+    if rendered {
+        Value::String(message.into())
+    } else {
+        Value::Failed(message.into())
+    }
+}
+
+/// The message of a recorded failure of a member of `this`, and whether the
+/// member is output.
+pub(super) fn this_failure_parts(value: &Value) -> Option<(&str, bool)> {
+    match value {
+        Value::String(message) => Some((message, true)),
+        Value::Failed(message) => Some((message, false)),
+        _ => None,
+    }
+}
 /// The binding a lambda keeps with the aliases of `this` it captures: for each,
 /// the failed members of the object it names.
 pub(super) const ALIAS_FAILURES: &str = "\0pklr:alias-failures";
@@ -814,10 +836,7 @@ impl Scope {
     /// supplies, or of one that had failed when a lambda captured `this`.
     fn recorded_this_failure(&self, name: &str) -> Option<&str> {
         match self.vars.get(THIS_FAILURES)? {
-            Value::Object(failures, _) => match failures.get(name)? {
-                Value::String(message) => Some(message),
-                _ => None,
-            },
+            Value::Object(failures, _) => this_failure_parts(failures.get(name)?).map(|(m, _)| m),
             _ => None,
         }
     }
@@ -843,13 +862,14 @@ impl Scope {
         })
     }
 
-    /// Record that reading member `name` of `this` raises `message`.
-    pub(super) fn record_this_failure(&mut self, name: &str, message: &str) {
+    /// Record that reading member `name` of `this` raises `message`, and
+    /// whether the member is part of the output.
+    pub(super) fn record_this_failure(&mut self, name: &str, message: &str, rendered: bool) {
         let mut failures = match self.vars.get(THIS_FAILURES) {
             Some(Value::Object(failures, _)) => (**failures).clone(),
             _ => ObjectMap::default(),
         };
-        failures.insert(name.into(), Value::String(message.into()));
+        failures.insert(name.into(), this_failure_value(message, rendered));
         self.set_this_failures(failures);
     }
 

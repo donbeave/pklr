@@ -1,0 +1,3 @@
+hidden p = throw("boom")
+q = 1
+r = (module) { q = 2 }.p

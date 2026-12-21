@@ -374,8 +374,10 @@ class Prettier extends BuiltinFactory { step = new Step {} }
 prettier = new Prettier { futureOption = true }
 "#,
     );
-    assert!(message.contains("futureOption"), "{message}");
-    assert!(message.contains("non-open"), "{message}");
+    assert!(
+        message.contains("Cannot find property `futureOption` in object of type `"),
+        "{message}"
+    );
 }
 
 #[test]
@@ -1028,8 +1030,10 @@ steps = new Mapping<String, Step | Group> {
 }
 "#,
     );
-    assert!(msg.contains("non-open"));
-    assert!(msg.contains("unknown"));
+    assert!(
+        msg.contains("Cannot find property `unknown` in object of type `"),
+        "{msg}"
+    );
 }
 
 #[test]
@@ -1054,8 +1058,10 @@ steps = new Mapping<String, Step | Group> {
 }
 "#,
     );
-    assert!(msg.contains("non-open"));
-    assert!(msg.contains("extra"));
+    assert!(
+        msg.contains("Cannot find property `extra` in object of type `"),
+        "{msg}"
+    );
 }
 
 #[test]

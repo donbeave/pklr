@@ -366,7 +366,7 @@ impl Evaluator {
                             declared_as: None,
                             kind: ObjectKind::Mapping,
                             is_parsed_json: false,
-                            is_module: false,
+                            module: None,
                             module_path: None,
                             prototype: None,
                         };
@@ -433,50 +433,6 @@ impl Evaluator {
                         }
                         check_instantiable(scope, type_name.as_deref(), base.as_ref())?;
                         if let Some(Value::Object(ref base_map, Some(ref base_src))) = base {
-                            check_no_elements(base_src, entries)?;
-                            // Enforce open modifier: non-open classes reject new properties
-                            // A class extending `module` inherits declarations this
-                            // scope's `module` snapshot may not carry yet, so its
-                            // closed check cannot be made here.
-                            if !base_src.is_open
-                                && !base_src.parent_type_names.iter().any(|n| n == "module")
-                            {
-                                // Collect all declared property names from the base class
-                                // (includes those with no default value)
-                                let base_names: std::collections::HashSet<Name> = base_src
-                                    .entries
-                                    .iter()
-                                    .filter_map(|e| {
-                                        if let Entry::Property(p) = e {
-                                            Some(p.name.clone())
-                                        } else {
-                                            None
-                                        }
-                                    })
-                                    .chain(base_map.keys().cloned())
-                                    .collect();
-                                for entry in entries.iter() {
-                                    match entry {
-                                        Entry::Property(p)
-                                            if !has_modifier(&p.modifiers, Modifier::Local)
-                                                && !base_names.contains(&p.name) =>
-                                        {
-                                            return Err(Error::Eval(format!(
-                                                "cannot add property '{}' to non-open class",
-                                                p.name
-                                            )));
-                                        }
-                                        Entry::DynProperty(Expr::String(key), _)
-                                            if !base_names.contains(&**key) =>
-                                        {
-                                            return Err(Error::Eval(format!(
-                                                "cannot add property '{key}' to non-open class"
-                                            )));
-                                        }
-                                        _ => {}
-                                    }
-                                }
-                            }
                             let is_open = base_src.is_open;
                             // Late binding: re-evaluate merged base + overlay entries
                             let mut result = self
@@ -519,7 +475,7 @@ impl Evaluator {
                                         declared_as: None,
                                         kind: ObjectKind::Object,
                                         is_parsed_json: false,
-                                        is_module: false,
+                                        module: None,
                                         module_path: None,
                                         prototype: None,
                                     }
@@ -566,7 +522,7 @@ impl Evaluator {
                                 declared_as: None,
                                 kind: ObjectKind::Object,
                                 is_parsed_json: false,
-                                is_module: false,
+                                module: None,
                                 module_path: None,
                                 prototype: None,
                             };
@@ -1114,7 +1070,9 @@ impl Evaluator {
             if let Value::Lambda(params, ..) = &base {
                 return Ok(amended_function(params.len(), base, overlay_entries, scope));
             }
-            return self.eval_value_amendment(base, overlay_entries, scope, depth);
+            let failures = failures_of_this(left, scope);
+            let amended = self.eval_value_amendment(base, overlay_entries, scope, depth)?;
+            return Ok(self.keep_failed_members(amended, &failures));
         }
 
         // Logical `&&` and `||` short-circuit: the right operand must not be
@@ -1474,7 +1432,7 @@ pub(super) fn check_iterable(value: &Value) -> Result<()> {
         Value::Object(_, source)
             if source
                 .as_ref()
-                .is_none_or(|s| s.type_name.is_none() && !s.is_module) =>
+                .is_none_or(|s| s.type_name.is_none() && !s.is_module()) =>
         {
             Ok(())
         }
@@ -1718,10 +1676,10 @@ fn failed_this_member(base: &Expr, object: &Value, field: &str, scope: &Scope) -
             || matches!(scope.get("this"), Some(Value::Object(this, _)) if Arc::ptr_eq(this, members));
         own.then(|| of(scope)).flatten().or_else(|| match alias {
             ThisAlias::Local(level) => of(level),
-            ThisAlias::Captured(failures) => match failures.get(field) {
-                Some(Value::String(message)) => Some(message.to_string()),
-                _ => None,
-            },
+            ThisAlias::Captured(failures) => failures
+                .get(field)
+                .and_then(this_failure_parts)
+                .map(|(message, _)| message.to_string()),
         })
     };
     message.filter(|message| !message.starts_with("undefined variable"))
@@ -1730,6 +1688,65 @@ fn failed_this_member(base: &Expr, object: &Value, field: &str, scope: &Scope) -
 /// The error a read of `field` on an object with this source raises before the
 /// member is looked up, if any.
 #[inline(never)]
+/// The failures of the members that `base` lacks because they failed, when it
+/// is `this`, or an alias of it, in a body still being evaluated: the snapshot
+/// it holds has only the members that have a value.
+fn failures_of_this(base: &Expr, scope: &Scope) -> ObjectMap {
+    let Expr::Ident(name) = base else {
+        return ObjectMap::default();
+    };
+    if &**name == "this" {
+        return scope.this_failures();
+    }
+    let mut failures = match scope.this_alias(name) {
+        Some(ThisAlias::Local(level)) => level.this_failures(),
+        Some(ThisAlias::Captured(failures)) => failures.clone(),
+        None => return ObjectMap::default(),
+    };
+    if scope.alias_is_this(name) {
+        failures.extend(scope.this_failures());
+    }
+    failures
+}
+
+impl Evaluator {
+    /// Keep `failures` of members of the object `amended` was amended from on
+    /// it, for each member the amendment gives no value: reading one raises
+    /// its failure, as reading it from the original does.
+    fn keep_failed_members(&mut self, amended: Value, failures: &ObjectMap) -> Value {
+        let Value::Object(map, Some(source)) = amended else {
+            return amended;
+        };
+        let kept: Vec<_> = failures
+            .iter()
+            .filter(|(name, _)| {
+                !map.contains_key(&***name) && !source.evaluated_properties.contains(*name)
+            })
+            .filter_map(|(name, failure)| {
+                let (message, rendered) = this_failure_parts(failure)?;
+                let message = message.to_string();
+                Some((name.clone(), PoisonedMember { message, rendered }))
+            })
+            .collect();
+        if kept.is_empty() {
+            return Value::Object(map, Some(source));
+        }
+        let mut source = Arc::unwrap_or_clone(source);
+        let mut poisoned = source
+            .poisoned_members
+            .as_deref()
+            .cloned()
+            .unwrap_or_default();
+        for (name, member) in kept {
+            self.rendered_member_failed |= member.rendered;
+            self.failed_seen |= member.rendered;
+            poisoned.entry(name).or_insert(member);
+        }
+        source.poisoned_members = Some(Arc::new(poisoned));
+        Value::Object(map, Some(Arc::new(source)))
+    }
+}
+
 fn member_read_error(source: Option<&ObjectSource>, field: &str) -> Option<String> {
     poisoned_member_error(source, field).or_else(|| class_property_error(source, field))
 }

@@ -1,0 +1,3 @@
+open class C { a = 1 }
+c = new C {}
+r = (c) { z = 1 }

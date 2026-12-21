@@ -274,7 +274,7 @@ fn is_module_and_unlike(
     a: (&ObjectMap, Option<&ObjectSource>),
     b: (&ObjectMap, Option<&ObjectSource>),
 ) -> bool {
-    let is_module = |source: Option<&ObjectSource>| source.is_some_and(|source| source.is_module);
+    let is_module = |source: Option<&ObjectSource>| source.is_some_and(|source| source.is_module());
     let (module, other) = match (is_module(a.1), is_module(b.1)) {
         (true, false) => (a, b),
         (false, true) => (b, a),

@@ -92,7 +92,8 @@ impl Evaluator {
             _ => return None,
         }
         Some(match self.module_with_class(props, scope) {
-            Value::Object(props, None) => Value::Object(props, Some(module_source(None, None))),
+            // A scope that does not know its module's file cannot name it.
+            Value::Object(props, None) => Value::Object(props, Some(module_source("module", None))),
             with_class => with_class,
         })
     }
@@ -112,6 +113,16 @@ impl Evaluator {
             Arc::clone(props),
             Some(module_binding_source(name, namespace)),
         )
+    }
+
+    /// What a value of `module` says of the module: its name, which is that
+    /// of the module it amends if it amends one, and whether its source's
+    /// entries can declare all its properties.
+    fn module_identity(&mut self, module: &Module, path: &Path) -> ModuleIdentity {
+        ModuleIdentity {
+            name: self.amended_module_name(module, path).into(),
+            declares_all: !self.inherits_stdlib_module(module, path),
+        }
     }
 
     /// Parse a module, keeping the declarations `pkl:reflect` describes for
@@ -1356,8 +1367,9 @@ impl Evaluator {
             // module is.
             let mut source = match self.module_with_class(&Arc::default(), &scope) {
                 Value::Object(_, Some(source)) => Arc::unwrap_or_clone(source),
-                _ => Arc::unwrap_or_clone(module_source(None, None)),
+                _ => Arc::unwrap_or_clone(module_source(&module_display_name(module, path), None)),
             };
+            source.module = Some(self.module_identity(module, path));
             source.module_path = Some(Arc::from(path));
             source.hidden_members = hidden_members.clone();
             scope.set(
@@ -2023,7 +2035,7 @@ impl Evaluator {
                 module_annotations: module_annotations.clone(),
                 kind: ObjectKind::Object,
                 is_parsed_json: false,
-                is_module: true,
+                module: Some(self.module_identity(module, path)),
                 module_path: partial.then(|| Arc::from(path)),
                 prototype: None,
             }))
@@ -2995,7 +3007,8 @@ impl Evaluator {
                                 scope.set_member_poison(name, Some(message.clone()));
                                 scope.declare_poisoned(name.clone(), message.clone());
                                 if !class_mods.contains(&Modifier::Local) {
-                                    scope.record_this_failure(name, &message);
+                                    let rendered = !is_hidden(class_mods);
+                                    scope.record_this_failure(name, &message, rendered);
                                 }
                                 failed.insert(name, message);
                                 failed_indices.insert(index);
@@ -3110,7 +3123,8 @@ impl Evaluator {
                             Err(Error::Eval(message)) => {
                                 scope.declare_poisoned(prop.name.clone(), message.clone());
                                 if !has_modifier(&prop.modifiers, Modifier::Local) {
-                                    scope.record_this_failure(&prop.name, &message);
+                                    let rendered = !is_hidden(&prop.modifiers);
+                                    scope.record_this_failure(&prop.name, &message, rendered);
                                 }
                                 failed.insert(&prop.name, message);
                                 failed_indices.insert(index);
@@ -4158,13 +4172,11 @@ fn module_snapshot(scope: &Scope, props: &Arc<ObjectMap>) -> Value {
 }
 
 fn module_binding_source(name: &str, namespace: &str) -> Arc<ObjectSource> {
-    module_source(Some(stdlib::module_class_identity(name, namespace)), None)
+    module_source(name, Some(stdlib::module_class_identity(name, namespace)))
 }
 
-fn module_source(
-    type_identity: Option<String>,
-    module_path: Option<Arc<Path>>,
-) -> Arc<ObjectSource> {
+/// The source of a value of module `name`.
+fn module_source(name: &str, type_identity: Option<String>) -> Arc<ObjectSource> {
     Arc::new(ObjectSource {
         entries: Vec::new().into(),
         captured: SourceScope::default(),
@@ -4186,8 +4198,12 @@ fn module_source(
         module_annotations: None,
         kind: ObjectKind::Object,
         is_parsed_json: false,
-        is_module: true,
-        module_path,
+        // A source with no entries declares nothing of its own.
+        module: Some(ModuleIdentity {
+            name: name.into(),
+            declares_all: false,
+        }),
+        module_path: None,
         prototype: None,
     })
 }
