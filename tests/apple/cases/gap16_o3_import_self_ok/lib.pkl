@@ -1,0 +1,3 @@
+port: Int(this > 0) = 80
+y = port * 2
+ok = (module) { port = 81 }.y

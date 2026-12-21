@@ -1,0 +1,4 @@
+open module base
+import "child.pkl"
+local okInBase = (child) { port = 81 }
+function getChild() = child

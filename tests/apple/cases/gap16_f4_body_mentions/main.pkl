@@ -1,0 +1,3 @@
+import "lib.pkl"
+local A = 42
+res = lib.take(new { new { x = A } })

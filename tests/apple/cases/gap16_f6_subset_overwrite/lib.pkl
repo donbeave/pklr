@@ -1,0 +1,3 @@
+const b = 20
+typealias T1 = Int(this < module.b)
+typealias T2 = Int(this > 0)

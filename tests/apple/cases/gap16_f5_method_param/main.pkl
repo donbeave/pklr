@@ -1,0 +1,5 @@
+const local function f(x: Int): Int = x * 10
+class C {
+  function m(f: (Int) -> Int): Int = f.apply(2) + f(3)
+}
+res = (new C {}).m((x) -> x + 1)

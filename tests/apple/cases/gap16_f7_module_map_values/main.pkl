@@ -1,0 +1,2 @@
+a = 1
+r = module.mapValues((k, v) -> v)

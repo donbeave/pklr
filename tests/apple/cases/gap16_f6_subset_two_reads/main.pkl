@@ -1,0 +1,4 @@
+import "m1.pkl"
+import "m2.pkl"
+r1 = m1.f1(15)
+r2 = m2.f2(25)

@@ -4331,6 +4331,38 @@ mod late_binding_pass_tests {
         assert_eq!(evaluator.traces_run, 1);
     }
 
+    /// Evaluate `main.pkl` beside `lib.pkl` and return the JSON with the
+    /// number of `trace` calls the evaluation ran.
+    fn traces_of(lib: &str, main: &str) -> (serde_json::Value, usize) {
+        let dir = Modules(std::env::temp_dir().join(format!(
+            "pklr-partial-traces-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        )));
+        std::fs::create_dir_all(&dir.0).unwrap();
+        std::fs::write(dir.0.join("lib.pkl"), lib).unwrap();
+        std::fs::write(dir.0.join("main.pkl"), main).unwrap();
+        let mut evaluator = Evaluator::default();
+        let json = evaluator
+            .eval_file(&dir.0.join("main.pkl"))
+            .unwrap()
+            .to_json();
+        (json, evaluator.traces_run)
+    }
+
+    /// A module that one import read for some members and that is then
+    /// amended whole evaluates each member once, as Pkl does: making the
+    /// module whole does not run what the narrowed import already ran.
+    #[test]
+    fn a_narrowed_module_made_whole_runs_a_member_once() {
+        let (json, traces) = traces_of(
+            "port: Int(this > 0) = 80\nt = trace(1)\nfunction get() = module\n",
+            "import \"lib.pkl\"\na = lib.t\nb = (lib.get()) { port = 81; t = 99 }\n",
+        );
+        assert_eq!(json["b"], serde_json::json!({"port": 81, "t": 99}));
+        assert_eq!(traces, 1);
+    }
+
     /// Evaluate `Child.pkl`, which amends `Template.pkl`.
     fn evaluate_amendment(template: &str, child: &str) -> (serde_json::Value, usize) {
         evaluate_modules(&[("Template.pkl", template), ("Child.pkl", child)])

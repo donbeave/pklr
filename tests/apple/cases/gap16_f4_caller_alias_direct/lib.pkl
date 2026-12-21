@@ -1,0 +1,3 @@
+open class A { x: Int = 1; tag: String = "base" }
+class Sub extends A { tag = "sub" }
+function take(v: A) = v

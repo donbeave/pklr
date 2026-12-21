@@ -27,6 +27,16 @@ branch goes away when an upstream release has them.
    - evaluation speed: one large-stack run instead of two, Int indexing of a
      list without a storage key, a lambda call shares the caller's `this`.
 
+## Partial modules (round 10)
+
+The premise: pklr evaluates a module partially as an optimization, and a partial module must never be visible in a result.
+
+1. Narrowed: an import read for some members (`eval_file_with_requested_fields`, `src/eval/loading.rs`); its `module`/`this` holds only those members, and `function get() = module` or `self = module` hands that view out (`gap16_p_*`, `gap16_f1_untyped_get`).
+2. In flight: the value `module`/`this` while its module is still evaluated (`module_snapshot`, `src/eval/module.rs`; the main module at depth 0 has no entries at all), and the empty placeholder of an import in a cycle (`src/eval/loading.rs`, `Value::Object(Arc::default(), None)`); amended, it skipped every declared type (`gap16_o3_*`, `gap16_f1_inflight_helper`).
+3. Cut by a cycle: a module that inherits a module still being evaluated keeps no entries (`inherits_unfinished_module`), and was cached as if whole (`gap16_f1_cache_poison`).
+4. Merged: two narrowed imports of one module saved two partial scopes, and `ModuleScopeSnapshot::merged_over` (`src/eval.rs`) joined them, replacing the larger with the smaller (`gap16_f6_*`).
+5. Each path reached the result through an amendment that merged the evaluated members unchecked (`eval_value_amendment`, `eval_amended_object`, `src/eval/amend.rs`) or through a member read or render of the view that lacked members.
+
 ## Known faults that are not fixed here
 
 Each has a case directory under `tests/apple/cases/` that is not listed in

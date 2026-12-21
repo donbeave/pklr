@@ -1,0 +1,3 @@
+amends "a.pkl"
+local class C extends Sub { tag = "b" }
+x { a = 10 }

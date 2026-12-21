@@ -1,0 +1,4 @@
+open class C { tag: String = "base" }
+class Sub extends C { tag = "sub" }
+x: C
+t = x.tag

@@ -1,0 +1,2 @@
+class A { x: Int = 1 }
+function take(v: Listing<A>) = v

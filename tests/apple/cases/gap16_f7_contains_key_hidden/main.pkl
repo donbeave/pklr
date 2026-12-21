@@ -1,0 +1,4 @@
+hidden secret = "TOPSECRET"
+a = 1
+x = (module) { secret = "LEAK" }
+r = x.containsKey("secret")

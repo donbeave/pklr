@@ -1,0 +1,5 @@
+class C {
+  f = (x) -> x + 100
+  function g(f: (Int) -> Int): Int = f(1)
+}
+res = (new C {}).g((x) -> x + 1000)

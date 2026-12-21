@@ -1,0 +1,2 @@
+port: Int(this > 0) = 80
+bad1 = (module) { port = -1 }.port

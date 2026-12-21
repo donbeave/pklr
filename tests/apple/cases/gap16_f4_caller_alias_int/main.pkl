@@ -1,0 +1,3 @@
+import "lib.pkl"
+local typealias A = Int
+res = lib.take(new { x = 10 })

@@ -1,0 +1,3 @@
+amends "b.pkl"
+local typealias C = Sub
+x { tag = super.tag + "!" }

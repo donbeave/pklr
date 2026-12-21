@@ -1,0 +1,4 @@
+port: Int(this > 0) = 80
+y = port + 1
+x = (module) { port = 81 }.y
+z = (this) { port = 82 }.y
