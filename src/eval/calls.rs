@@ -322,15 +322,14 @@ impl Evaluator {
 
         // Evaluate the function expression
         let func_val = self.eval_expr(func_expr, scope, depth + 1)?;
+        let func_val = match func_val {
+            Value::Lambda(..) => func_val,
+            other => self_under_param(func_expr, scope).unwrap_or(other),
+        };
 
         // Lambda call
         if let Value::Lambda(params, body, captured) = func_val {
             let mut call_scope = Scope::for_call(&captured);
-            if let Expr::Ident(name) = func_expr
-                && parser::calls_itself(name, &body)
-            {
-                bind_self(&mut call_scope, name, &params, &body, &captured);
-            }
             // If we're inside a method call context (scope has `this` as an Object),
             // layer the instance's properties so local functions see overridden values
             if let Some(this @ Value::Object(this_map, _)) = scope.get("this") {
@@ -338,6 +337,13 @@ impl Evaluator {
                     call_scope.set(k, v.clone());
                 }
                 rebind_module_this(&mut call_scope, this, &captured);
+            }
+            // After the layering above, so a member of `this` named like the
+            // function does not take its place.
+            if let Expr::Ident(name) = func_expr
+                && parser::calls_itself(name, &body)
+            {
+                bind_self(&mut call_scope, name, &params, &body, &captured);
             }
             // Bind arguments to parameters
             let evaled_args = self.eval_call_args(
@@ -1568,7 +1574,9 @@ impl Evaluator {
 
 /// A `local` function that calls itself by its name, called by it, finds
 /// itself under it: its capture, taken as it was evaluated, cannot hold the
-/// function that holds it.
+/// function that holds it. A parameter of the same name, which hides the
+/// function for a read of the name, leaves it reachable for a call of it: a
+/// function and a property of one name are apart in Pkl.
 #[inline(never)]
 fn bind_self(
     call_scope: &mut Scope,
@@ -1577,10 +1585,25 @@ fn bind_self(
     body: &Arc<Expr>,
     captured: &Arc<ScopeMap>,
 ) {
-    call_scope.set(
-        name,
-        Value::Lambda(Arc::clone(params), Arc::clone(body), Arc::clone(captured)),
-    );
+    let itself = Value::Lambda(Arc::clone(params), Arc::clone(body), Arc::clone(captured));
+    if params.iter().any(|param| param == name) {
+        call_scope.set(&self_under_param_key(name), itself.clone());
+    }
+    call_scope.set(name, itself);
+}
+
+fn self_under_param_key(name: &str) -> String {
+    format!("\0pklr:self-under-param:{name}")
+}
+
+/// The function a call of `func_expr` names, which a parameter of the same name
+/// hides from a read of it (see [`bind_self`]).
+#[inline(never)]
+fn self_under_param(func_expr: &Expr, scope: &Scope) -> Option<Value> {
+    let Expr::Ident(name) = func_expr else {
+        return None;
+    };
+    scope.get(&self_under_param_key(name)).cloned()
 }
 
 /// A module's function runs on the module that calls it, which may extend the
