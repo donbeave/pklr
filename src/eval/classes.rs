@@ -254,20 +254,35 @@ impl Evaluator {
                         });
                         // A parent's `local` member is not overridden: the
                         // parent's own expressions keep reading it.
-                        let shadowed: Vec<(Name, LocalBinding)> = psrc
-                            .entries
-                            .iter()
-                            .filter_map(|entry| match entry {
+                        let mut shadowed: Vec<(Name, LocalBinding)> = redeclared_local_bindings(
+                            psrc.entries.iter().filter_map(|entry| match entry {
                                 Entry::Property(p)
                                     if has_modifier(&p.modifiers, Modifier::Local)
                                         && child_names.contains(&p.name) =>
                                 {
-                                    let value = psrc.scope().get(&p.name)?.clone();
-                                    Some((p.name.clone(), LocalBinding::Value(value)))
+                                    Some(p)
                                 }
                                 _ => None,
-                            })
-                            .collect();
+                            }),
+                            psrc.scope(),
+                        );
+                        // A parent's member the child declares `local` is
+                        // still read as the member, which a further subclass
+                        // gives its value.
+                        for entry in body.iter() {
+                            let Entry::Property(local) = entry else {
+                                continue;
+                            };
+                            if has_modifier(&local.modifiers, Modifier::Local)
+                                && psrc.entries.iter().any(|parent| {
+                                    matches!(parent, Entry::Property(p)
+                                        if p.name == local.name
+                                            && !has_modifier(&p.modifiers, Modifier::Local))
+                                })
+                            {
+                                shadowed.push(member_binding(&local.name));
+                            }
+                        }
                         let child_entries = std::mem::take(&mut src.entries);
                         let child_entry_scopes = std::mem::take(&mut src.entry_scopes);
                         // An annotation on a property the parent declares also

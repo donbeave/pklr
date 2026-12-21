@@ -1,0 +1,3 @@
+amends "base.pkl"
+local o = new Dynamic { v = "mid" }
+other = o.v

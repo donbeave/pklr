@@ -1,0 +1,4 @@
+amends "mid.pkl"
+obj {
+  v = "c"
+}

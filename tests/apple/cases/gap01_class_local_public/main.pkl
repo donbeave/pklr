@@ -1,0 +1,12 @@
+open class P {
+  v: String = "a"
+  w: String = v
+}
+open class Q extends P {
+  local v = "x"
+  z: String = v
+}
+class R extends Q {
+  v = "c"
+}
+q = new R {}

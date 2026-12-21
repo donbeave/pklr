@@ -1,0 +1,3 @@
+amends "base.pkl"
+local copy = "mid"
+other = copy

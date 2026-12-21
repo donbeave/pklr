@@ -1,0 +1,6 @@
+local class Foo {
+  v: String
+}
+name = "default"
+local x = new Foo { v = name }
+result = x.v

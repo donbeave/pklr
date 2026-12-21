@@ -1240,6 +1240,17 @@ impl Evaluator {
                 let Some(expr) = &prop.value else {
                     unreachable!("only valued local properties are retried");
                 };
+                // An amendment that declares the local again took its name
+                // over; the base's value must not bind over it.
+                if cx.entries[entry_index + 1..].iter().any(|later| {
+                    matches!(later, Entry::Property(other)
+                        if other.name == prop.name
+                            && other.value.is_some()
+                            && has_modifier(&other.modifiers, Modifier::Local))
+                }) {
+                    st.failed_locals.swap_remove(retry_index);
+                    continue;
+                }
                 if let Some(message) = const_local_reads_non_const(prop, &st.non_const_members) {
                     if cx.binds_declared(&prop.name) {
                         st.child_scope.declare_poisoned(prop.name.clone(), message);

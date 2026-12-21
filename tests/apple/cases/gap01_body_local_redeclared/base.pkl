@@ -1,0 +1,6 @@
+name = "default"
+local o {
+  v = name
+}
+result = o.v
+other = ""

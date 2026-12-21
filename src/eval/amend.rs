@@ -369,27 +369,40 @@ impl Evaluator {
         let mut replaced_entries: HashSet<String> = HashSet::default();
         // The base's `local` members that an overlay member of the same name
         // must not capture.
-        let shadowed: Vec<(Name, LocalBinding)> = base_entries
+        let mut shadowed: Vec<(Name, LocalBinding)> = base_entries
             .iter()
             .filter_map(|entry| match entry {
+                // The base keeps reading its own member where a `local`
+                // overlay member takes the name over.
                 Entry::Property(prop) => match overlay_by_name.get(prop.name.as_ref()) {
-                    Some(Entry::Property(_)) if has_modifier(&prop.modifiers, Modifier::Local) => {
-                        let value = base_scope.get(&prop.name)?.clone();
-                        Some((prop.name.clone(), LocalBinding::Value(value)))
-                    }
-                    // The base keeps reading its own member where a `local`
-                    // overlay member takes the name over.
                     Some(Entry::Property(overlay_prop))
-                        if has_modifier(&overlay_prop.modifiers, Modifier::Local) =>
+                        if !has_modifier(&prop.modifiers, Modifier::Local)
+                            && has_modifier(&overlay_prop.modifiers, Modifier::Local) =>
                     {
-                        let value = base_scope.get(&prop.name)?.clone();
-                        Some((prop.name.clone(), LocalBinding::Value(value)))
+                        Some(member_binding(&prop.name))
                     }
                     _ => None,
                 },
                 _ => None,
             })
             .collect();
+        // A `local` member of the base keeps its meaning: by its expression,
+        // so that it reads the members the amended object has.
+        shadowed.extend(redeclared_local_bindings(
+            base_entries.iter().filter_map(|entry| match entry {
+                Entry::Property(prop)
+                    if has_modifier(&prop.modifiers, Modifier::Local)
+                        && matches!(
+                            overlay_by_name.get(prop.name.as_ref()),
+                            Some(Entry::Property(_))
+                        ) =>
+                {
+                    Some(prop)
+                }
+                _ => None,
+            }),
+            base_scope,
+        ));
         // The base members the overlay assigns a new value.
         let replaced_properties: HashSet<&str> = overlay_by_name
             .iter()
@@ -2135,15 +2148,68 @@ pub(super) fn module_local_bindings(
             Some((prop.name.clone(), LocalBinding::Value(value)))
         })
         .collect();
-    let mut pending: Vec<_> = locals
+    let pending: Vec<(Arc<Property>, HashSet<Name>)> = locals
         .iter()
         .filter(|(prop, _)| late.contains(&prop.name))
+        .map(|(prop, reads)| (Arc::clone(prop), reads.clone()))
         .collect();
-    let types = Arc::new(if pending.is_empty() {
-        LocalTypes::default()
-    } else {
-        local_types(module, scope)
-    });
+    if !pending.is_empty() {
+        let types = Arc::new(local_types(module, scope));
+        bindings.extend(late_bindings(pending, &types));
+    }
+    bindings
+}
+
+/// The bindings of a base's `local` members that an amending side redeclares:
+/// the base's own expressions keep reading the base's member. One that has an
+/// expression is bound by it, to follow the members it reads; `scope` holds
+/// the values the base's members had.
+pub(super) fn redeclared_local_bindings<'a>(
+    locals: impl IntoIterator<Item = &'a Arc<Property>>,
+    scope: &ScopeMap,
+) -> Vec<(Name, LocalBinding)> {
+    let mut bindings = Vec::new();
+    let mut late = Vec::new();
+    for prop in locals {
+        if prop.value.is_some() {
+            late.push((Arc::clone(prop), property_reference_names(prop)));
+        } else if let Some(value) = scope.get(prop.name.as_ref()) {
+            bindings.push((prop.name.clone(), LocalBinding::Value(value.clone())));
+        }
+    }
+    // What the base's scope already holds of its own types needs no carrying.
+    let types = Arc::new(LocalTypes::default());
+    bindings.extend(late_bindings(late, &types));
+    bindings
+}
+
+/// The binding with which a base's expressions keep reading its public member
+/// `name` where the amending side declares a `local` of that name: the member
+/// of the object, which has the value an amendment gives it.
+pub(super) fn member_binding(name: &Name) -> (Name, LocalBinding) {
+    let member = Property {
+        annotations: Vec::new(),
+        doc: None,
+        modifiers: Vec::new(),
+        name: name.clone(),
+        type_ann: None,
+        value: Some(Expr::Field(
+            Box::new(Expr::Ident("this".into())),
+            name.to_string(),
+        )),
+        body: None,
+        is_method: false,
+    };
+    let late = LateLocal::new(Arc::new(member), Arc::new(LocalTypes::default()));
+    (name.clone(), LocalBinding::Late(Arc::new(late)))
+}
+
+/// `pending`, bound by their expressions, each after the ones it reads.
+fn late_bindings(
+    mut pending: Vec<(Arc<Property>, HashSet<Name>)>,
+    types: &Arc<LocalTypes>,
+) -> Vec<(Name, LocalBinding)> {
+    let mut bindings = Vec::new();
     while !pending.is_empty() {
         // Locals that read each other have no such order: take the first.
         let next = pending
@@ -2155,7 +2221,7 @@ pub(super) fn module_local_bindings(
             })
             .unwrap_or(0);
         let (prop, _) = pending.remove(next);
-        let late = LateLocal::new(Arc::clone(prop), Arc::clone(&types));
+        let late = LateLocal::new(prop.clone(), Arc::clone(types));
         bindings.push((prop.name.clone(), LocalBinding::Late(Arc::new(late))));
     }
     bindings

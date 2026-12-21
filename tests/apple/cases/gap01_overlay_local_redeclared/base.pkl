@@ -1,0 +1,5 @@
+obj {
+  v = "a"
+  local c = v
+  w = c
+}

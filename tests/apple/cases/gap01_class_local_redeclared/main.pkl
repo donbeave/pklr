@@ -1,0 +1,10 @@
+open class P {
+  v = "a"
+  local c = v
+  w = c
+}
+class Q extends P {
+  local c = "x"
+  v = "b"
+}
+q = new Q {}

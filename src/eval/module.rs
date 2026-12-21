@@ -611,7 +611,13 @@ impl Evaluator {
             if base_member && !child_local {
                 continue;
             }
-            shadowed.push((name, LocalBinding::Value(value.clone())));
+            // The base keeps reading the member of the module, which an
+            // amendment of this module gives its value.
+            shadowed.push(if base_member && !is_class {
+                member_binding(&name)
+            } else {
+                (name, LocalBinding::Value(value.clone()))
+            });
         }
         // The base's own `local` members are out of this module's scope, so
         // only these bindings reach them.

@@ -1,0 +1,4 @@
+name = "default"
+local copy = name
+result = copy
+other = ""
