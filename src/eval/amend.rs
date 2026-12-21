@@ -1093,7 +1093,7 @@ impl Evaluator {
             }
             let Some((index, ty)) = declarations()
                 .filter_map(|(index, base)| base.type_ann.as_ref().map(|ty| (index, ty)))
-                .last()
+                .next_back()
             else {
                 continue;
             };
