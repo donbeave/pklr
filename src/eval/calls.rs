@@ -1603,7 +1603,7 @@ fn bind_self(
 ) {
     let itself = Value::Lambda(Arc::clone(params), Arc::clone(body), Arc::clone(captured));
     if params.iter().any(|param| param == name) {
-        call_scope.set(&self_under_param_key(name), itself.clone());
+        call_scope.set(self_under_param_key(name), itself.clone());
     }
     call_scope.set(name, itself);
 }

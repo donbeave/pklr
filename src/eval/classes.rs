@@ -787,7 +787,7 @@ impl Evaluator {
             // The copied type is still the parent's: its constraint reads the
             // names of the class that wrote it, never this class's.
             child_scope.set(
-                &type_writer_marker(&prop.name),
+                type_writer_marker(&prop.name),
                 Value::Object(Arc::default(), Some(Arc::clone(parent))),
             );
             // A union with no `*` alternative cannot be amended without a value
