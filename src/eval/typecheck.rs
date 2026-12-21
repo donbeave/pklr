@@ -1887,20 +1887,12 @@ impl Evaluator {
         scope: &Scope,
         depth: usize,
     ) -> Result<Value> {
-        let inferred = prop
-            .type_ann
-            .as_ref()
-            .and_then(|ty| super::types::declared_result_new(expr, ty));
-        let value = self.eval_expr(inferred.as_ref().unwrap_or(expr), scope, depth)?;
-        match &prop.type_ann {
-            Some(ty) => self.check_local_value(value, ty, scope, depth),
-            None => Ok(value),
-        }
+        self.eval_member_value(prop, expr, scope, depth, false)
     }
 
     /// `eval_local_value` for the expression of a property the module
     /// evaluated before: a failed check names the property, as the check of
-    /// a property does.
+    /// a property does. An error of the expression itself is left alone.
     pub(super) fn eval_property_value(
         &mut self,
         prop: &Property,
@@ -1908,23 +1900,32 @@ impl Evaluator {
         scope: &Scope,
         depth: usize,
     ) -> Result<Value> {
+        self.eval_member_value(prop, expr, scope, depth, true)
+    }
+
+    fn eval_member_value(
+        &mut self,
+        prop: &Property,
+        expr: &Expr,
+        scope: &Scope,
+        depth: usize,
+        name_property: bool,
+    ) -> Result<Value> {
         let inferred = prop
             .type_ann
             .as_ref()
             .and_then(|ty| super::types::declared_result_new(expr, ty));
         let value = self.eval_expr(inferred.as_ref().unwrap_or(expr), scope, depth)?;
-        match &prop.type_ann {
-            Some(ty) => {
-                self.check_local_value(value, ty, scope, depth)
-                    .map_err(|error| match error {
-                        Error::Eval(message) if !message.contains(PROPERTY_CONTEXT) => {
-                            Error::Eval(format!("{message}{PROPERTY_CONTEXT}{}'", prop.name))
-                        }
-                        error => error,
-                    })
-            }
-            None => Ok(value),
-        }
+        let Some(ty) = &prop.type_ann else {
+            return Ok(value);
+        };
+        self.check_local_value(value, ty, scope, depth)
+            .map_err(|error| match error {
+                Error::Eval(message) if name_property && !message.contains(PROPERTY_CONTEXT) => {
+                    Error::Eval(format!("{message}{PROPERTY_CONTEXT}{}'", prop.name))
+                }
+                error => error,
+            })
     }
 
     /// The check a typed `local` gets when it is evaluated. The members of a

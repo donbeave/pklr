@@ -39,9 +39,10 @@ describes them.
   that calls a method of its class before the property; mutually recursive
   local functions; `Any` as a parameter type.
 - `gap01_module_member_in_amended_object`, `gap01_typed_object_local`.
-- `gap13_s2_self_listing_amended`: an imported module's Listing member that
-  reads itself (`x = new Listing { k; x[0] + 1 }`) keeps its own evaluated
-  elements when the amender changes `k`.
+- `gap13_s2_self_listing_amended`: an imported module's member that reads
+  itself (a Listing `x = new Listing { k; x[0] + 1 }`, a Mapping, a body
+  `x { a = k; b = x.a + 1 }`, a member that reads such a member) keeps its
+  own evaluated elements when the amender changes `k`.
 - `gap13_s2_chain_forward`: a chain of modules that amend one another's
   hidden members, where the member reads a `local` that reads a member
   declared later in its module, is still exponential in the chain's depth
