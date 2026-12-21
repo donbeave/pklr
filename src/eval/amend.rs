@@ -112,6 +112,25 @@ impl Evaluator {
         current_scope: &Scope,
         depth: usize,
     ) -> Result<Value> {
+        // An empty body adds nothing to amend again; the depth limit ends a
+        // cycle through one.
+        if overlay_entries.is_empty() || !self.is_unfinished(base_source) {
+            return self.amend_object(base_map, base_source, overlay_entries, current_scope, depth);
+        }
+        let body = AmendingBody::Object(overlay_entries.as_ptr() as usize);
+        self.guard_unfinished_amendment(body, base_source, |this| {
+            this.amend_object(base_map, base_source, overlay_entries, current_scope, depth)
+        })
+    }
+
+    fn amend_object(
+        &mut self,
+        base_map: &Arc<ObjectMap>,
+        base_source: &Arc<ObjectSource>,
+        overlay_entries: &[Entry],
+        current_scope: &Scope,
+        depth: usize,
+    ) -> Result<Value> {
         // Class defaults can recursively materialize more class defaults
         // without passing through `eval_expr`. Keep that path under the same
         // depth ceiling as ordinary expression evaluation.
@@ -1476,26 +1495,58 @@ impl Evaluator {
         scope: &Scope,
         depth: usize,
     ) -> Result<Value> {
-        let amends_receiver = match &base {
-            Value::Object(_, Some(source)) => {
-                source.module_path.is_some()
-                    || self.receivers.iter().any(|receiver| Arc::ptr_eq(receiver, source))
-            }
-            _ => false,
+        let unfinished = match &base {
+            Value::Object(_, Some(source)) if self.is_unfinished(source) => Arc::clone(source),
+            _ => return self.amend_value(base, overlay_entries, scope, depth),
         };
-        if !amends_receiver {
-            return self.amend_value(base, overlay_entries, scope, depth);
-        }
-        let overlay = Arc::as_ptr(overlay_entries) as usize;
-        if self.amending_receivers.contains(&overlay) {
+        let body = AmendingBody::Value(Arc::as_ptr(overlay_entries) as usize);
+        self.guard_unfinished_amendment(body, &unfinished, |this| {
+            this.amend_value(base, overlay_entries, scope, depth)
+        })
+    }
+
+    /// Whether an object with `source` is still being built: a module being
+    /// evaluated, or the receiver of a body under way. Amending it evaluates
+    /// its members again, the member that amends it included.
+    fn is_unfinished(&self, source: &Arc<ObjectSource>) -> bool {
+        source.module_path.is_some()
+            || self.receivers.iter().any(|receiver| Arc::ptr_eq(receiver, source))
+    }
+
+    /// Runs `amend`, an amendment by `body` of `base`, an object still being
+    /// built. The copy it makes evaluates every member of `base` again: one
+    /// that amends the copy in turn makes a copy of the copy, and each copy
+    /// does so again, for every such member, without end. Pkl reads a copy's
+    /// members lazily, so only one that is read is evaluated. Here a member
+    /// of a copy that amends that copy, or applies a body under way again,
+    /// fails; the failure is kept in that member and raised when it is read.
+    /// Every amendment goes through `eval_value_amendment` or
+    /// `eval_amended_object`, and both guard here.
+    fn guard_unfinished_amendment(
+        &mut self,
+        body: AmendingBody,
+        base: &Arc<ObjectSource>,
+        amend: impl FnOnce(&mut Self) -> Result<Value>,
+    ) -> Result<Value> {
+        let again = self.amending_receivers.iter().any(|amendment| {
+            amendment.body == body
+                || self
+                    .receivers
+                    .get(amendment.copy)
+                    .is_some_and(|copy| Arc::ptr_eq(copy, base))
+        });
+        if again {
             return Err(Error::Eval(
                 "Circular reference: an amendment of an object still being built is \
                  evaluated again within itself."
                     .into(),
             ));
         }
-        self.amending_receivers.push(overlay);
-        let result = self.amend_value(base, overlay_entries, scope, depth);
+        self.amending_receivers.push(UnfinishedAmendment {
+            body,
+            copy: self.receivers.len(),
+        });
+        let result = amend(self);
         self.amending_receivers.pop();
         result
     }

@@ -252,9 +252,9 @@ pub struct Evaluator {
     /// The sources `this` carries in the bodies being evaluated, outermost
     /// first: the objects still being built.
     receivers: Vec<Arc<ObjectSource>>,
-    /// The amendment bodies (by address) being applied to an object still
-    /// being built (see `eval_value_amendment`).
-    amending_receivers: Vec<usize>,
+    /// The amendments of objects still being built under way (see
+    /// `guard_unfinished_amendment`).
+    amending_receivers: Vec<UnfinishedAmendment>,
     /// Host-provided IO for files, environment, HTTP, packages, and globs.
     capabilities: Box<dyn EvalCapabilities>,
     /// Set from another thread to stop the evaluation (see
@@ -376,6 +376,24 @@ struct ModuleScopeSnapshot {
     overridden_properties: HashSet<Name>,
     /// The property annotations the module declares or inherits.
     annotations: Option<Arc<crate::value::ModuleAnnotations>>,
+}
+
+/// The body of an amendment of an object still being built, by its address
+/// as the entry point it went through sees it: `eval_value_amendment` holds
+/// the shared body, `eval_amended_object` its entries. One amendment can go
+/// through both, which is no cycle.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AmendingBody {
+    Value(usize),
+    Object(usize),
+}
+
+/// An amendment of an object still being built, under way: its body, and
+/// where in `receivers` the copy it makes is, once that copy's body runs.
+#[derive(Clone, Copy)]
+pub(crate) struct UnfinishedAmendment {
+    body: AmendingBody,
+    copy: usize,
 }
 
 /// A module being evaluated: its path, and the properties it declares, its

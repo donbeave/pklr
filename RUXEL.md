@@ -131,6 +131,12 @@ describes them.
   gives 4. The copy of the in-flight module evaluates its members at once,
   and this member amends the copy while it is being built; Pkl never reads
   that member. An error, not a wrong value.
+- `r11_f1_module_copies`: a module with several members that each amend
+  `this`, `module` or a copy of it, one copying another (`res7 = (res3) {
+  ... }`), runs past a minute where Pkl gives the values at once. Each copy
+  evaluates every member, and a member that copies a finished copy is not
+  cut, so the copies nest without end until the depth limit. A module copy
+  pushes no receiver, so the cut cannot key on the copy's receiver.
 - `r11_f1_object_self_recursion`: a member that reads itself through an
   amendment of its own object (`r = if (n < 3) (this) { n = super.n + 1 }.r
   else n`) fails with "Circular reference" where Pkl gives 3. The copy that

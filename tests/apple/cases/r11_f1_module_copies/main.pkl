@@ -1,0 +1,16 @@
+x: Int = 1
+hidden res2: module = (this) { x = 2 }
+hidden res3: module = (this) { x = super.x + 1 }
+hidden res4: module = (module) { x = super.x + 3 }
+hidden res5: List<module> = List(this, (this) { x = super.x + 2 })
+hidden res6: List<module> = fun(this)
+hidden res7: module = (res3) { x = super.x + 4 }
+
+function fun(m: module): List<module> = List((m) { x = super.x + 10 })
+
+a = res2.x
+b = res3.x
+c = res4.x
+d = res5[1].x
+e = res6[0].x
+f = res7.x

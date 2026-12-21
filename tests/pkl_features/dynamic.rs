@@ -1037,17 +1037,20 @@ r3 = c.toList()
 
 #[test]
 fn module_type_accepts_the_module_and_its_amendments() {
-    // Confirmed with `pkl eval`.
+    // Confirmed with `pkl eval`. The module and its copies are hidden: each
+    // holds the module or a copy of it again, which pkl cannot render (a
+    // stack overflow) and pklr refuses as a cycle.
     let json = eval(
         "x: Int = 1\n\
-         res1: module = module\n\
-         res2: module = (this) { x = 2 }\n\
-         res3: List<module> = List(module, (module) { x = 3 })\n\
+         hidden res1: module = module\n\
+         hidden res2: module = (this) { x = 2 }\n\
+         hidden res3: List<module> = List(module, (module) { x = 3 })\n\
          res4: module? = null\n\
-         ok = res2.x == 2 && res3[1].x == 3\n",
+         ok = res1.x == 1 && res2.x == 2 && res3[1].x == 3\n",
     );
     assert_eq!(json["ok"], true);
     assert_eq!(json["res4"], serde_json::Value::Null);
+    eval_fails("x: Int = 1\nres2: module = (this) { x = 2 }\n");
     eval_fails("res: module = \"abc\"\n");
     eval_fails("class P {}\nres: module = new P {}\n");
 }

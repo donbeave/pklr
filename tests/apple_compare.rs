@@ -51,6 +51,7 @@ const OPEN: &[&str] = &[
     "gap13_s2_chain_forward",
     "gap13_s2_self_listing_amended",
     "r10_self_amend_twice",
+    "r11_f1_module_copies",
     "r11_f1_object_self_recursion",
 ];
 
