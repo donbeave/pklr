@@ -1,0 +1,2 @@
+amends "a.pkl"
+x { a = 4; local function f() = super.a; b = f() }

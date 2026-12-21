@@ -2533,23 +2533,36 @@ pub(super) fn with_type_locals(prop: &Arc<Property>, locals: &LocalBindings) -> 
 pub(super) fn without_overridden_members(base: &Expr, body: &Body) -> Expr {
     let mut properties: HashSet<&str> = HashSet::default();
     let mut keys: HashSet<&str> = HashSet::default();
-    let reads_super = |value: &Expr| {
-        let mut refs = HashSet::default();
-        collect_expr_refs(value, &mut refs, &HashSet::default());
-        refs.contains("super")
-    };
+    // `super` is the base, whole: a member the body overrides is still there
+    // for any other member of the body to read. Walking the whole body takes in
+    // the members that are not plain values, which `reads_super` above never
+    // sees.
+    if property_reference_names(&Property {
+        annotations: Vec::new(),
+        doc: None,
+        modifiers: Vec::new(),
+        name: "".into(),
+        type_ann: None,
+        value: None,
+        body: Some(Arc::clone(body)),
+        is_method: false,
+    })
+    .contains("super")
+    {
+        return base.clone();
+    }
     for entry in body.iter() {
         match entry {
             Entry::Property(prop)
                 if !has_modifier(&prop.modifiers, Modifier::Local)
                     && prop.type_ann.is_none()
                     && prop.body.is_none()
-                    && prop.value.as_ref().is_some_and(|value| !reads_super(value)) =>
+                    && prop.value.is_some() =>
             {
                 properties.insert(&prop.name);
             }
             Entry::DynProperty(Expr::String(key), value)
-                if !matches!(value, Expr::ObjectBody(_)) && !reads_super(value) =>
+                if !matches!(value, Expr::ObjectBody(_)) =>
             {
                 keys.insert(key);
             }
@@ -2598,7 +2611,7 @@ pub(super) fn without_overridden_members(base: &Expr, body: &Body) -> Expr {
             is_method: false,
         }));
     }
-    if ["this", "super", "module", DYNAMIC_SIBLING_REF]
+    if ["this", "super", "module", "outer", DYNAMIC_SIBLING_REF]
         .iter()
         .any(|name| refs.contains(*name))
         || properties.iter().any(|name| refs.contains(*name))

@@ -555,4 +555,13 @@ cases!(
     gap15_r11_listing,
     gap15_r11_constraint,
     gap15_r11_direct,
+    gap15_r12_dynamic,
+    gap15_r12_dynamic_plus,
+    gap15_r12_mapping,
+    gap15_r12_nested,
+    gap15_r12_lambda,
+    gap15_r12_outer,
+    gap15_r12_base_outer,
+    gap15_r12_plain,
+    gap15_r12_listing,
 );

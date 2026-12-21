@@ -1,0 +1,2 @@
+v = 1
+x = new Dynamic { a = v + 1; inner { z = 0 } }

@@ -1,0 +1,2 @@
+amends "a.pkl"
+x { [0] = 9; [1] = super[0] }
