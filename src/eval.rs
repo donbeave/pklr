@@ -183,6 +183,9 @@ pub struct Evaluator {
     #[cfg(test)]
     /// Late-binding passes run, for convergence tests.
     late_passes_run: usize,
+    #[cfg(test)]
+    /// `trace` calls evaluated, for tests that count evaluations of a member.
+    traces_run: usize,
     /// Resources read in this run, by URI. As in Pkl, reading a resource again
     /// returns the first result, so reads are deterministic.
     resource_cache: HashMap<String, Value>,

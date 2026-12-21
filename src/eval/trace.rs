@@ -9,6 +9,10 @@ use crate::value::mapping_storage_value;
 
 impl Evaluator {
     pub(super) fn trace(&mut self, site: &TraceSite, value: &Value) {
+        #[cfg(test)]
+        {
+            self.traces_run += 1;
+        }
         let uri = self.trace_module_uri(&site.module);
         eprintln!("{}", trace_message(site, value, &uri));
     }

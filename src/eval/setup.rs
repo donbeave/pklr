@@ -149,6 +149,8 @@ impl Evaluator {
             lambda_guard_prune_scans: 0,
             #[cfg(test)]
             late_passes_run: 0,
+            #[cfg(test)]
+            traces_run: 0,
             resource_cache: HashMap::default(),
             module_path: Vec::new(),
             allowed_resources: DEFAULT_ALLOWED_RESOURCES

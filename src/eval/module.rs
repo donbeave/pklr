@@ -1357,9 +1357,12 @@ impl Evaluator {
             .collect::<HashSet<_>>();
         // A body amending an inherited object is late-bound like the inherited
         // expression it amends: the object is rebuilt once overrides settle.
+        // A module that is the base of another does not rebuild it: the
+        // module amending it does, from every layer, and a chain of them
+        // would otherwise rebuild the object once per module.
         let composed_amendments: Vec<Arc<Property>> = child_candidates
             .iter()
-            .filter(|prop| prop.body.is_some() && prop.value.is_none())
+            .filter(|prop| !evaluated_as_base && prop.body.is_some() && prop.value.is_none())
             .filter_map(|prop| {
                 let inherited = late_inherited_properties.iter().rfind(|inherited| {
                     inherited.name == prop.name
@@ -2291,6 +2294,17 @@ impl Evaluator {
                 }
             })
         };
+        // Whether `prop` reads a member this module defines, directly or
+        // through an inherited one, or the module itself: what a pass may
+        // change and a later pass would see.
+        let reads_changing_state = |prop: &Property| {
+            property_reference_names(prop).iter().any(|name| {
+                &**name == DYNAMIC_SIBLING_REF
+                    || reaches_child().contains(name)
+                    || matches!(&**name, "this" | "module" | "super" | "outer")
+            })
+        };
+        let mut evaluated_unchanging: HashSet<Name> = HashSet::default();
         let mut pass = 0;
         let mut quiet_passes = 0;
         loop {
@@ -2379,6 +2393,12 @@ impl Evaluator {
                 {
                     continue;
                 }
+                // A member that reads nothing this module's passes change is
+                // what its first evaluation made: evaluating it again would
+                // only repeat that work, and make a new object to compare.
+                if evaluated_unchanging.contains(prop.name.as_ref()) {
+                    continue;
+                }
                 // A body that adds elements amends the base's member, not what
                 // an earlier pass made of it, which already holds them.
                 let base_scope = prop
@@ -2425,6 +2445,9 @@ impl Evaluator {
                         Ok(value)
                     }) {
                     Ok(Some(value)) => {
+                        if !reads_changing_state(prop) {
+                            evaluated_unchanging.insert(prop.name.clone());
+                        }
                         change = change.then(scope.get(&prop.name), &value, can_stop);
                         scope.set(&prop.name, value.clone());
                         if has_modifier(&prop.modifiers, Modifier::Local) {
@@ -3989,6 +4012,43 @@ mod late_binding_pass_tests {
     fn evaluate_modules(files: &[(&str, &str)]) -> (serde_json::Value, usize) {
         let (value, passes) = try_evaluate_modules(files);
         (value.unwrap(), passes)
+    }
+
+    /// A chain of modules, each amending the one before and adding a member to
+    /// `x`, evaluates what the first module put in `x` a number of times that
+    /// grows with the length of the chain, not with its square: the last module
+    /// rebuilds `x` from every layer once, and each module before it evaluates
+    /// its own amendment once.
+    #[test]
+    fn amending_a_member_down_a_chain_evaluates_it_linearly() {
+        for depth in [4usize, 8, 12, 16] {
+            let dir = Modules(
+                std::env::temp_dir()
+                    .join(format!("pklr-chain-evals-{}-{depth}", std::process::id())),
+            );
+            std::fs::create_dir_all(&dir.0).unwrap();
+            std::fs::write(dir.0.join("m0.pkl"), "x { a = trace(1) }\n").unwrap();
+            for n in 1..=depth {
+                std::fs::write(
+                    dir.0.join(format!("m{n}.pkl")),
+                    format!("amends \"m{}.pkl\"\nx {{ k{n} = {n} }}\n", n - 1),
+                )
+                .unwrap();
+            }
+            let mut evaluator = Evaluator::default();
+            let json = evaluator
+                .eval_file(&dir.0.join(format!("m{depth}.pkl")))
+                .unwrap()
+                .to_json();
+
+            assert_eq!(json["x"][format!("k{depth}")], depth);
+            assert!(
+                evaluator.traces_run <= 2 * depth + 4,
+                "{} evaluations of `trace(1)` through {depth} amending modules (at most {} expected)",
+                evaluator.traces_run,
+                2 * depth + 4
+            );
+        }
     }
 
     /// Evaluate `Child.pkl`, which amends `Template.pkl`.
