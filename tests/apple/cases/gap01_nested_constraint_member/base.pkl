@@ -1,0 +1,6 @@
+obj {
+  lim = 10
+  v = 5
+  local n: Int(this < lim) = v
+  res = n
+}

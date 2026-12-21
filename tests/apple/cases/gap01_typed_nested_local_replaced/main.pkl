@@ -1,0 +1,2 @@
+amends "base.pkl"
+obj { q = 7 }

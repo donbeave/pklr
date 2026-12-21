@@ -1,0 +1,2 @@
+obj { v = 1; local c: Int = v; q = c + 1 }
+top = 1

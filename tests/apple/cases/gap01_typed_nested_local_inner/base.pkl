@@ -1,0 +1,1 @@
+obj { v = 1; local c: Int = v; inner { q = c + 1 } }

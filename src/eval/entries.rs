@@ -1139,10 +1139,7 @@ impl Evaluator {
                             }
                         }
                         Err(Error::Eval(message)) => {
-                            if prop.type_ann.is_none()
-                                && const_local_reads_non_const(prop, &st.non_const_members)
-                                    .is_none()
-                            {
+                            if const_local_reads_non_const(prop, &st.non_const_members).is_none() {
                                 st.failed_locals.push(entry_index);
                             }
                             if cx.binds_declared(&prop.name) {
@@ -1274,7 +1271,7 @@ impl Evaluator {
                 {
                     active_scope.poison(name.clone(), format!("undefined variable: {name}"));
                 }
-                let result = self.eval_expr(expr, &active_scope, cx.depth);
+                let result = self.eval_local_value(prop, expr, &active_scope, cx.depth);
                 drop(active_scope);
                 match result {
                     Ok(value) => {
