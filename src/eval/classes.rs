@@ -154,18 +154,7 @@ impl Evaluator {
                     Some(Value::Object(_, Some(parent))) => (parent.entries.to_vec(), {
                         // One snapshot for the entries without a scope,
                         // as the completed class's merge captures.
-                        let mut captured = capture_object_source_scope(parent);
-                        captured.body_members.extend(
-                            parent
-                                .entries
-                                .iter()
-                                .enumerate()
-                                .filter(|(index, _)| {
-                                    parent.entry_scopes.get(*index).is_none_or(Option::is_none)
-                                })
-                                .filter_map(|(_, entry)| entry_member_name(entry)),
-                        );
-                        let parent_scope = Arc::new(captured);
+                        let parent_scope = inherited_scope(parent);
                         (0..parent.entries.len())
                             .map(|i| {
                                 parent
@@ -239,19 +228,7 @@ impl Evaluator {
                         let mut inherited_property_values = IndexMap::new();
                         // One snapshot for every entry of the parent's body, so
                         // they resolve each other as members of the same body.
-                        let parent_scope = Arc::new({
-                            let mut captured = capture_object_source_scope(&psrc);
-                            captured.body_members.extend(
-                                psrc.entries
-                                    .iter()
-                                    .enumerate()
-                                    .filter(|(index, _)| {
-                                        psrc.entry_scopes.get(*index).is_none_or(Option::is_none)
-                                    })
-                                    .filter_map(|(_, entry)| entry_member_name(entry)),
-                            );
-                            captured
-                        });
+                        let parent_scope = inherited_scope(&psrc);
                         // A parent's `local` member is not overridden: the
                         // parent's own expressions keep reading it.
                         let mut shadowed: Vec<(Name, LocalBinding)> = redeclared_local_bindings(
@@ -768,7 +745,7 @@ impl Evaluator {
     pub(super) fn inherit_property_types(
         &mut self,
         body: &Body,
-        parent: &ObjectSource,
+        parent: &Arc<ObjectSource>,
         child_scope: &mut Scope,
         depth: usize,
     ) -> Result<Option<Body>> {
@@ -807,6 +784,12 @@ impl Evaluator {
                 typed.push(entry.clone());
                 continue;
             };
+            // The copied type is still the parent's: its constraint reads the
+            // names of the class that wrote it, never this class's.
+            child_scope.set(
+                &type_writer_marker(&prop.name),
+                Value::Object(Arc::default(), Some(Arc::clone(parent))),
+            );
             // A union with no `*` alternative cannot be amended without a value
             // to start from. Its aliases resolve where the parent declared the
             // property, which the amending scope may not see.
@@ -1172,6 +1155,36 @@ pub(super) const TYPE_ALIAS_MARKER_PREFIX: &str = "\0typealias:";
 
 pub(super) fn type_alias_marker(name: &str) -> String {
     format!("{TYPE_ALIAS_MARKER_PREFIX}{name}")
+}
+
+/// The binding, in the scope an inherited entry is evaluated in, of the class
+/// that declared the entry.
+pub(super) const CLASS_SOURCE_MARKER: &str = "#class-source";
+
+/// The one snapshot of `parent`'s body that every entry of it without a scope
+/// of its own is evaluated in once a class inherits them, so they resolve each
+/// other as members of the same body, and which names the class they came from.
+fn inherited_scope(parent: &Arc<ObjectSource>) -> Arc<CapturedScope> {
+    let mut captured = capture_object_source_scope(parent);
+    captured.body_members.extend(
+        parent
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| parent.entry_scopes.get(*index).is_none_or(Option::is_none))
+            .filter_map(|(_, entry)| entry_member_name(entry)),
+    );
+    captured.values.insert(
+        Arc::from(CLASS_SOURCE_MARKER),
+        Value::Object(Arc::default(), Some(Arc::clone(parent))),
+    );
+    Arc::new(captured)
+}
+
+/// The binding that carries the class a property's inherited type was copied
+/// from, so a constraint in it is checked where that class wrote it.
+pub(super) fn type_writer_marker(name: &str) -> String {
+    format!("#type-writer:{name}")
 }
 
 /// The binding that carries a property's union-amend state, decided where its

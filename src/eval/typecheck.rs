@@ -1620,6 +1620,32 @@ pub(super) fn type_has_constraint(ty: &crate::parser::TypeExpr, scope: &Scope) -
     visit(ty, scope, &mut HashSet::default())
 }
 
+/// Whether a type names something `scope` does not know: a type alias or
+/// class its declaring scope may bind, so that a constraint behind it is
+/// invisible here.
+pub(super) fn type_names_unresolved(ty: &crate::parser::TypeExpr, scope: &Scope) -> bool {
+    use crate::parser::TypeExpr;
+
+    let unresolved = |name: &str| {
+        let name = name.trim_start_matches('*');
+        name.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '`')
+            && !super::module::STDLIB_NON_ANNOTATION_TYPES.contains(&name)
+            && scope.get_type_alias(name).is_none()
+            && resolve_dotted(scope, name).is_none()
+    };
+    match ty {
+        TypeExpr::Constrained(..) => false,
+        TypeExpr::Named(name) => unresolved(name),
+        TypeExpr::Nullable(inner) => type_names_unresolved(inner, scope),
+        TypeExpr::Union(variants) => variants
+            .iter()
+            .any(|variant| type_names_unresolved(variant, scope)),
+        TypeExpr::Generic(name, args) => {
+            unresolved(name) || args.iter().any(|arg| type_names_unresolved(arg, scope))
+        }
+    }
+}
+
 /// A constraint whose evaluated branch explicitly throws has a meaningful Pkl
 /// failure to preserve. This follows named predicate lambdas too; other
 /// evaluator errors remain conservatively deferred because some package

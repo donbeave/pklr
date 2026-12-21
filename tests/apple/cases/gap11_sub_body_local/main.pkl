@@ -1,0 +1,8 @@
+import "lib.pkl"
+
+class B extends lib.A {
+  local function ok(s: String): Boolean = true
+  p = "zzz"
+}
+
+x = new B {}

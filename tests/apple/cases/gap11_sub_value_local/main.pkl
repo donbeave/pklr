@@ -1,0 +1,3 @@
+import "lib.pkl"
+local ok = 1
+x = new lib.A { p = "zzz" }

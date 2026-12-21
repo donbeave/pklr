@@ -1,0 +1,7 @@
+module lib
+
+const local function ok(s: String): Boolean = s == "a"
+
+open class A {
+  p: String(ok(this))
+}

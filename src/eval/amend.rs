@@ -730,13 +730,28 @@ impl Evaluator {
                 // `local` members it reads are the declaring class's, never
                 // ones an instance body or an amendment declares.
                 let (owner, owner_index) = declared_type_owner(base_source, &prop.name);
+                // An override that only inherited the type was not written by
+                // the overriding class: its constraint is the declaring one's.
+                let written_by = type_writer(owner, owner_index, &prop.name);
+                let (owner, owner_index) = match &written_by {
+                    Some((writer, index)) => (&**writer, *index),
+                    None => (owner, owner_index),
+                };
                 // `map` omits hidden members, while an object's saved scope
                 // keeps their final values. Both are visible to a property
                 // constraint on this instance.
+                let declares = |name: &str| {
+                    owner.entries.iter().any(|entry| {
+                        matches!(entry, Entry::Property(declared) if *declared.name == *name)
+                    })
+                };
                 let add_members = |members: &mut Scope| {
                     if let Some(source) = source {
                         let object_scope = source.scope();
                         for name in &source.evaluated_properties {
+                            if !declares(name) {
+                                continue;
+                            }
                             if let Some(value) = object_scope.get(&**name) {
                                 members.set(name, value.clone());
                             }
@@ -744,7 +759,7 @@ impl Evaluator {
                         // The declaring class's `local` members are read by
                         // the constraint too, as this instance holds them. One
                         // an instance declares again is not that member.
-                        let declared_locals = local_property_names(&owner.entries);
+                        let declared_locals = declared_local_names(owner, owner_index);
                         let instance_locals = local_property_names(&source.entries);
                         for local in &declared_locals {
                             if instance_locals.iter().filter(|name| *name == local).count() == 1
@@ -755,7 +770,9 @@ impl Evaluator {
                         }
                     }
                     for (name, value) in map.iter() {
-                        members.set_name(Arc::clone(name), value.clone());
+                        if declares(name) {
+                            members.set_name(Arc::clone(name), value.clone());
+                        }
                     }
                     // A failed member has no value; the class default must
                     // not stand in for it.
@@ -779,7 +796,9 @@ impl Evaluator {
                 });
                 let check_scope: &Scope = if let Some(declared) = &declared_scope {
                     declared
-                } else if type_has_constraint(type_ann, &eval_scope) {
+                } else if type_has_constraint(type_ann, &eval_scope)
+                    || type_names_unresolved(type_ann, &eval_scope)
+                {
                     let key = (
                         std::ptr::from_ref(owner) as usize,
                         owner
@@ -2657,22 +2676,14 @@ pub(super) fn amended_function(arity: usize, function: Value, body: &Body, scope
 /// instance, where `base_source` also holds what its amendments added, or
 /// `base_source` itself where no class declares the property.
 fn declared_type_owner<'a>(base_source: &'a ObjectSource, name: &str) -> (&'a ObjectSource, usize) {
-    let declaration = |source: &ObjectSource| {
-        source.entries.iter().position(|entry| {
-            matches!(entry, Entry::Property(prop)
-                if *prop.name == *name
-                    && prop.type_ann.is_some()
-                    && !has_modifier(&prop.modifiers, Modifier::Local))
-        })
-    };
     let class = match (&base_source.kind, &base_source.prototype) {
         (ObjectKind::Class, _) => Some(base_source),
         (_, Some(Value::Object(_, Some(class)))) => Some(&**class),
         _ => None,
     };
     class
-        .and_then(|class| declaration(class).map(|index| (class, index)))
-        .or_else(|| declaration(base_source).map(|index| (base_source, index)))
+        .and_then(|class| type_declaration_index(class, name).map(|index| (class, index)))
+        .or_else(|| type_declaration_index(base_source, name).map(|index| (base_source, index)))
         .unwrap_or((base_source, 0))
 }
 
@@ -2687,6 +2698,65 @@ fn local_property_names(entries: &[Entry]) -> Vec<Name> {
             _ => None,
         })
         .collect()
+}
+
+/// The names of the `local` properties declared in the same body as the entry
+/// at `index` of `owner`, the ones its type's constraint can read. A `local`
+/// a subclass declares is not among them, nor is one of a superclass.
+fn declared_local_names(owner: &ObjectSource, index: usize) -> Vec<Name> {
+    let body_of = |position: usize| owner.entry_scopes.get(position).and_then(Option::as_ref);
+    let declaring = body_of(index);
+    owner
+        .entries
+        .iter()
+        .enumerate()
+        .filter_map(|(position, entry)| match entry {
+            Entry::Property(prop)
+                if has_modifier(&prop.modifiers, Modifier::Local)
+                    && match (body_of(position), declaring) {
+                        (Some(known), Some(declaring)) => Arc::ptr_eq(known, declaring),
+                        (None, None) => true,
+                        _ => false,
+                    } =>
+            {
+                Some(prop.name.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The class whose own body wrote the type of the entry at `index` of
+/// `owner`, with the position of its declaration there, when that is not
+/// `owner`: a class that inherited the entry whole, or overrode the property
+/// without restating its type.
+fn type_writer(
+    owner: &ObjectSource,
+    index: usize,
+    name: &str,
+) -> Option<(Arc<ObjectSource>, usize)> {
+    let entry_scope = owner.entry_scopes.get(index).and_then(Option::as_ref);
+    let bound = |key: &str| match entry_scope {
+        Some(captured) => captured.values.get(key),
+        None => owner.scope().get(key),
+    };
+    let copied = bound(&type_writer_marker(name));
+    let inherited = entry_scope.and_then(|captured| captured.values.get(CLASS_SOURCE_MARKER));
+    let Some(Value::Object(_, Some(class))) = copied.or(inherited) else {
+        return None;
+    };
+    let class_index = type_declaration_index(class, name)?;
+    Some(type_writer(class, class_index, name).unwrap_or_else(|| (Arc::clone(class), class_index)))
+}
+
+/// The position of the entry of `source` that declares the type of `name`.
+fn type_declaration_index(source: &ObjectSource, name: &str) -> Option<usize> {
+    source.entries.iter().position(|entry| {
+        matches!(entry, Entry::Property(prop)
+            if *prop.name == *name
+                && prop.type_ann.is_some()
+                && !has_modifier(&prop.modifiers, Modifier::Local))
+    })
 }
 
 impl Evaluator {

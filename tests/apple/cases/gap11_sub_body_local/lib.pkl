@@ -1,0 +1,6 @@
+module lib
+
+open class A {
+  local function ok(s: String): Boolean = s == "a"
+  p: String(ok(this))
+}
