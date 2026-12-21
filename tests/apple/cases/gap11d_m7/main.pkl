@@ -1,0 +1,4 @@
+class J { runsOn: String; needs: String? }
+typealias Job = *J | Dynamic
+local ok = (jobs) -> jobs.toMap().entries.every((e) -> e.value.needs == null)
+jobs: Mapping<String, Job>(ok) = new { ["a"] { runsOn = "x" } }

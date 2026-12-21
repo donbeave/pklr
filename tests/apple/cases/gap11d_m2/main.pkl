@@ -1,0 +1,3 @@
+import "job.pkl" as JobModule
+local ok = (jobs: Mapping<String, JobModule>) -> jobs.toMap().entries.every((e) -> e.value.needs == null)
+jobs: Mapping<String, JobModule>(ok) = new { ["a"] { runsOn = "x" } }

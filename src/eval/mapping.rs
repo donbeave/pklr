@@ -409,6 +409,61 @@ pub(super) fn collect_type_expr_class_names(
     }
 }
 
+/// The classes a Mapping's value types build entries from. A class that
+/// `scope` does not bind has no entry. When the type is a module, the classes
+/// it declares are not members of its instances.
+pub(super) fn mapping_value_type_defaults(
+    value_type_names: &[String],
+    scope: &Scope,
+) -> Vec<(String, Value)> {
+    value_type_names
+        .iter()
+        .filter_map(|name| {
+            let name = mapping_value_type_base(name);
+            let value = resolve_dotted(scope, name)?;
+            Some((name.to_string(), without_declared_classes(value)))
+        })
+        .collect()
+}
+
+/// `names` and, for each type alias among them that no class is bound to, the
+/// classes it stands for. An alias of a single class is resolved to it by name,
+/// where the type was written; naming that class too would look it up again in
+/// an amending module, which may declare another of that name.
+pub(super) fn with_alias_classes(names: &[String], scope: &Scope) -> Vec<String> {
+    let mut all = names.to_vec();
+    for name in names {
+        let base = mapping_value_type_base(name);
+        if resolve_dotted(scope, base).is_some() {
+            continue;
+        }
+        for class in expand_type_alias_names(std::slice::from_ref(name), scope) {
+            if !all.contains(&class) {
+                all.push(class);
+            }
+        }
+    }
+    all
+}
+
+fn without_declared_classes(value: Value) -> Value {
+    match value {
+        Value::Object(map, source)
+            if map
+                .iter()
+                .any(|(key, member)| member.is_class_member(key, None)) =>
+        {
+            let members = map
+                .iter()
+                .filter(|(key, member)| !member.is_class_member(key, None))
+                .map(|(key, member)| (key.clone(), member.clone()))
+                .collect();
+            Value::Object(Arc::new(members), source)
+        }
+        value => value,
+    }
+}
+
 /// The runtime name of a Mapping value-type alternative. `*` marks the
 /// selected alternative of a union but is not part of the type's name.
 pub(super) fn mapping_value_type_base(name: &str) -> &str {
@@ -615,6 +670,10 @@ pub(super) fn apply_mapping_type_annotation(
     if type_names.is_empty() {
         return;
     }
+    // A type alias stands for the classes it names, which are resolved where
+    // the type was written; an amending module may declare other classes of
+    // those names.
+    let type_names = with_alias_classes(&type_names, scope);
 
     // Usually the source already records these types (a property's value
     // re-tagged on every evaluation); copying it would duplicate its whole

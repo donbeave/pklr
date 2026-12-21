@@ -1,0 +1,5 @@
+amends "base.pkl"
+containers {
+  ["a"] { image = "registry.corp/app" }
+  ["b"] { image = "evil.io/miner"; securityContext { privileged = true } }
+}

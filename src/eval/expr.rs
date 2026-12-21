@@ -288,14 +288,9 @@ impl Evaluator {
                         check_member_kinds("Mapping", "Mapping", entries, false)?;
                         // If the Mapping has a value type param (e.g., Mapping<String, Step>),
                         // resolve it as a default template so entries inherit the class type.
-                        let value_type_defaults = generic_params
-                            .iter()
-                            .skip(1)
-                            .filter_map(|name| {
-                                let name = mapping_value_type_base(name);
-                                resolve_dotted(scope, name).map(|value| (name.to_string(), value))
-                            })
-                            .collect::<Vec<_>>();
+                        let value_types =
+                            with_alias_classes(generic_params.get(1..).unwrap_or(&[]), scope);
+                        let value_type_defaults = mapping_value_type_defaults(&value_types, scope);
                         let mut map = ObjectMap::default();
                         self.eval_mapping_entries_with_type_default(
                             entries,
@@ -352,7 +347,7 @@ impl Evaluator {
                             entry_scopes: Vec::new(),
                             evaluated_properties: map.keys().cloned().collect(),
                             elements: Vec::new(),
-                            mapping_value_types: generic_params.iter().skip(1).cloned().collect(),
+                            mapping_value_types: value_types,
                             deprecated,
                             poisoned_members: None,
                             module_annotations: None,

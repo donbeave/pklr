@@ -1,0 +1,3 @@
+class C { image: String; needs: String? }
+local ok = (cs: Mapping<String, C>) -> cs.toMap().every((_, c) -> c.needs == null)
+m: Mapping<String, C>(ok) = new { ["a"] { image = "x" } }

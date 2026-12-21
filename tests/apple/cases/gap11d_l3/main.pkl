@@ -1,0 +1,3 @@
+class C { image: String; limit: Int = 3 }
+local ok = (c: C) -> c.limit < 4
+c: C(ok) = new { image = "x" }

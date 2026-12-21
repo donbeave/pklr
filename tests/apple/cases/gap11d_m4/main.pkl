@@ -1,0 +1,4 @@
+import "job.pkl" as JobModule
+typealias Job = *JobModule | Dynamic
+local ok = (jobs: Mapping<String, JobModule>) -> jobs.toMap().entries.every((e) -> e.value.needs == null)
+jobs: Mapping<String, Job>(ok) = new { ["a"] { runsOn = "x" } }

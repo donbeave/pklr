@@ -1,0 +1,3 @@
+class Container { image: String; securityContext: Dynamic = new {} }
+local allowed = (c: Container) -> c.image.startsWith("registry.corp/") && c.securityContext.privileged == false
+container: Container(allowed) = new { image = "evil.io/miner" }

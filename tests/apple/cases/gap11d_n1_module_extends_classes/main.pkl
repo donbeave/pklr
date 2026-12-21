@@ -1,0 +1,2 @@
+import "job.pkl" as JobModule
+jobs: Mapping<String, JobModule> = new { ["a"] { runsOn = "x" } }

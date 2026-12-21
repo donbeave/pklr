@@ -1,0 +1,5 @@
+abstract module abs
+runsOn: String
+needs: String?
+class Defaults { x: Int = 1 }
+class Strategy { matrix: Mapping<String, String> }

@@ -1,0 +1,2 @@
+local ok = (m) -> m.toMap().every((k, v) -> v.port < 1024)
+servers: Mapping<String, Dynamic>(ok) = new { ["z"] { port = 80 } }

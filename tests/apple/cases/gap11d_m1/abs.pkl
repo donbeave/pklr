@@ -1,0 +1,2 @@
+abstract module abs
+needs: (String | *Listing<String>)?

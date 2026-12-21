@@ -1,0 +1,3 @@
+class Cfg { limits: Dynamic = new {}; privileged: Boolean = false }
+local ok = (c) -> c.limits.cpu < 4 && !c.privileged
+cfg: Cfg(ok) = new { privileged = true }

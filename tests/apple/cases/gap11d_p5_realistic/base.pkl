@@ -1,0 +1,4 @@
+class Container { image: String; securityContext: Dynamic = new {} }
+local const allowed = (cs: Mapping<String, Container>) -> cs.toMap().every((_, c) ->
+  c.image.startsWith("registry.corp/") && c.securityContext.privileged == false)
+containers: Mapping<String, Container>(allowed) = new {}

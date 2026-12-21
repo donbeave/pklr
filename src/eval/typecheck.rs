@@ -1262,21 +1262,7 @@ impl Evaluator {
                         let called =
                             self.invoke_lambda(&result, std::slice::from_ref(val), depth + 1);
                         self.eager_param_checks -= 1;
-                        result = match called {
-                            Ok(result) => result,
-                            // A predicate reading a member that the value does
-                            // not have yet, because pklr has not filled in the
-                            // class defaults of the value's members, cannot
-                            // disprove the constraint.
-                            Err(Error::Eval(message))
-                                if message.starts_with("Cannot find property `")
-                                    && matches!(val, Value::Object(_, Some(source))
-                                            if source.kind == ObjectKind::Mapping || source.type_name.is_some()) =>
-                            {
-                                continue;
-                            }
-                            Err(error) => return Err(error),
-                        };
+                        result = called?;
                         expected = "`Boolean`";
                     }
                     if !matches!(result, Value::Bool(_)) {
