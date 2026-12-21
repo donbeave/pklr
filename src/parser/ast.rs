@@ -566,6 +566,7 @@ impl LocalBindings {
 
 /// What a saved `local` member is bound to.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum LocalBinding {
     /// The value it had when its module's scope was complete.
     Value(crate::value::Value),
