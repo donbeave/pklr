@@ -1,0 +1,4 @@
+maxLen = 10
+name = "hello"
+local n: String(length <= maxLen) = name
+result = n

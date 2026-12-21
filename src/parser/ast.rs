@@ -194,6 +194,18 @@ pub enum BaseForm {
 }
 
 impl TypeExpr {
+    /// The constraints written in the type, anywhere in it.
+    pub(crate) fn constraints(&self) -> Vec<&Expr> {
+        match self {
+            TypeExpr::Named(_) => Vec::new(),
+            TypeExpr::Nullable(inner) => inner.constraints(),
+            TypeExpr::Union(types) | TypeExpr::Generic(_, types) => {
+                types.iter().flat_map(Self::constraints).collect()
+            }
+            TypeExpr::Constrained(_, constraint, _) => vec![constraint],
+        }
+    }
+
     /// Whether the type can hold a `Listing` or `Mapping`, whose members are
     /// checked as they are read.
     pub fn holds_lazy_collection(&self) -> bool {
@@ -553,14 +565,21 @@ pub enum Expr {
 pub struct LocalBindings(pub std::sync::Arc<Vec<(std::sync::Arc<str>, LocalBinding)>>);
 
 impl LocalBindings {
-    /// The expressions of the late locals among the bindings. They are
-    /// evaluated wherever the bindings are, so whatever reads an expression
-    /// under these bindings reads these too.
+    /// The expressions of the late locals among the bindings, those of the
+    /// constraints of their types included. They are evaluated wherever the
+    /// bindings are, so whatever reads an expression under these bindings
+    /// reads these too.
     pub(crate) fn late_exprs(&self) -> impl Iterator<Item = &Expr> {
-        self.0.iter().filter_map(|(_, binding)| match binding {
-            LocalBinding::Late(late) => late.prop.value.as_ref(),
-            _ => None,
-        })
+        self.0
+            .iter()
+            .filter_map(|(_, binding)| match binding {
+                LocalBinding::Late(late) => Some(&*late.prop),
+                _ => None,
+            })
+            .flat_map(|prop| {
+                let constraints = prop.type_ann.iter().flat_map(TypeExpr::constraints);
+                prop.value.iter().chain(constraints)
+            })
     }
 }
 

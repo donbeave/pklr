@@ -2159,7 +2159,7 @@ pub(super) fn module_local_bindings(
             Entry::Property(prop)
                 if has_modifier(&prop.modifiers, Modifier::Local) && prop.value.is_some() =>
             {
-                Some((prop, property_reference_names(prop)))
+                Some((prop, local_reference_names(prop)))
             }
             _ => None,
         })
@@ -2215,7 +2215,7 @@ pub(super) fn redeclared_local_bindings<'a>(
     let mut late = Vec::new();
     for prop in locals {
         if prop.value.is_some() {
-            late.push((Arc::clone(prop), property_reference_names(prop)));
+            late.push((Arc::clone(prop), local_reference_names(prop)));
         } else if let Some(value) = scope.get(prop.name.as_ref()) {
             bindings.push((prop.name.clone(), LocalBinding::Value(value.clone())));
         }
@@ -2355,7 +2355,7 @@ fn hide_bindings(
     let needed: HashSet<Name> = bindings
         .iter()
         .filter_map(|(_, binding)| match binding {
-            LocalBinding::Late(late) => Some(property_reference_names(&late.prop)),
+            LocalBinding::Late(late) => Some(local_reference_names(&late.prop)),
             _ => None,
         })
         .flatten()
@@ -2386,7 +2386,7 @@ pub(super) fn read_bindings(
             continue;
         }
         if let LocalBinding::Late(late) = binding {
-            reads.extend(property_reference_names(&late.prop));
+            reads.extend(local_reference_names(&late.prop));
         }
         seen.push((name.clone(), binding.clone()));
     }

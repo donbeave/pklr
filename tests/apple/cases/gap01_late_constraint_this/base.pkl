@@ -1,0 +1,4 @@
+limit = 0
+a = 5
+local x: Int(this > limit) = a
+result = x

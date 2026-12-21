@@ -1367,6 +1367,16 @@ pub(super) fn property_reference_names(prop: &Property) -> HashSet<Name> {
     refs
 }
 
+/// The names a `local` member reads, the ones its type's constraints read
+/// included: a constraint is checked where the local is evaluated.
+pub(super) fn local_reference_names(prop: &Property) -> HashSet<Name> {
+    let mut refs = property_reference_names(prop);
+    if let Some(ty) = &prop.type_ann {
+        refs.extend(type_reference_names(ty));
+    }
+    refs
+}
+
 /// The longest chain of forward references among `late`, the properties a
 /// module evaluates, in this order, on every late-binding pass.
 ///
