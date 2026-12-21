@@ -1,0 +1,5 @@
+import "a.pkl"
+n = 1
+local r = a
+function f() = r.port
+function g() = r == r

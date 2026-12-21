@@ -1,0 +1,7 @@
+import "a.pkl"
+import "b.pkl"
+ax = a.x
+res = b.l[0].port
+res2 = b.l.first is Map
+res3 = b.m["k"].port
+res4 = b.l

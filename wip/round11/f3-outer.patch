@@ -1,0 +1,283 @@
+diff --git a/src/eval/analysis.rs b/src/eval/analysis.rs
+index dd6c33a..5c383d2 100644
+--- a/src/eval/analysis.rs
++++ b/src/eval/analysis.rs
+@@ -342,85 +342,129 @@ pub(super) fn is_intrinsic_object_method(method: &str) -> bool {
+ /// only. `functions` are the methods the module declares itself: a call of
+ /// one through `module` reads that member alone.
+ pub(super) fn module_escapes(body: &[Entry], functions: &HashSet<Name>) -> bool {
++    let names = ModuleNames {
++        this: true,
++        outer: false,
++    };
+     body.iter()
+-        .any(|entry| entry_lets_module_escape(entry, true, false, functions))
++        .any(|entry| entry_lets_module_escape(entry, names, false, functions))
++}
++
++/// Which of the names for an object around an expression, `this` and
++/// `outer`, stand for the module there.
++#[derive(Clone, Copy)]
++struct ModuleNames {
++    this: bool,
++    outer: bool,
++}
++
++impl ModuleNames {
++    /// The names inside an object body written here: its `this` is the new
++    /// object, its `outer` the `this` around it.
++    fn in_body(self) -> Self {
++        ModuleNames {
++            this: false,
++            outer: self.this,
++        }
++    }
++
++    /// The names in a type constraint written here, whose `this` is the
++    /// value checked. Its `outer` is taken for the module wherever either
++    /// name around it may be.
++    fn in_constraint(self) -> Self {
++        ModuleNames {
++            this: false,
++            outer: self.this || self.outer,
++        }
++    }
+ }
+ 
+ fn entry_lets_module_escape(
+     entry: &Entry,
+-    this_is_module: bool,
++    names: ModuleNames,
+     shadowed: bool,
+     functions: &HashSet<Name>,
+ ) -> bool {
+-    let expr = |expr: &Expr, this_is_module: bool| {
+-        expr_lets_module_escape(expr, this_is_module, shadowed, functions)
++    let expr = |expr: &Expr, names: ModuleNames| {
++        expr_lets_module_escape(expr, names, shadowed, functions)
+     };
+-    let body = |body: &[Entry], this_is_module: bool, shadowed: bool| {
++    let body = |body: &[Entry], names: ModuleNames, shadowed: bool| {
+         body.iter()
+-            .any(|entry| entry_lets_module_escape(entry, this_is_module, shadowed, functions))
++            .any(|entry| entry_lets_module_escape(entry, names, shadowed, functions))
+     };
+     let constraints = |ty: &crate::parser::TypeExpr| {
+         ty.constraints()
+             .into_iter()
+-            .any(|constraint| expr(constraint, false))
++            .any(|constraint| expr(constraint, names.in_constraint()))
+     };
+     match entry {
+         Entry::Property(prop) => {
+-            prop.value
+-                .as_ref()
+-                .is_some_and(|value| expr(value, this_is_module))
++            prop.value.as_ref().is_some_and(|value| expr(value, names))
+                 || prop
+                     .body
+                     .as_ref()
+-                    .is_some_and(|entries| body(entries, false, shadowed))
++                    .is_some_and(|entries| body(entries, names.in_body(), shadowed))
+                 || prop.type_ann.as_ref().is_some_and(constraints)
+         }
+         Entry::DynProperty(key, value) | Entry::Predicate(key, value) => {
+-            expr(key, this_is_module) || expr(value, this_is_module)
++            expr(key, names) || expr(value, names)
+         }
+-        Entry::Spread(value) | Entry::Elem(value) => expr(value, this_is_module),
++        Entry::Spread(value) | Entry::Elem(value) => expr(value, names),
+         Entry::ForGenerator(generator) => {
+             let binds_module =
+                 generator.val_var == "module" || generator.key_var.as_deref() == Some("module");
+-            expr(&generator.collection, this_is_module)
+-                || body(&generator.body, this_is_module, shadowed || binds_module)
++            expr(&generator.collection, names)
++                || body(&generator.body, names, shadowed || binds_module)
+         }
+         Entry::WhenGenerator(generator) => {
+-            expr(&generator.condition, this_is_module)
+-                || body(&generator.body, this_is_module, shadowed)
++            expr(&generator.condition, names)
++                || body(&generator.body, names, shadowed)
+                 || generator
+                     .else_body
+                     .as_ref()
+-                    .is_some_and(|entries| body(entries, this_is_module, shadowed))
++                    .is_some_and(|entries| body(entries, names, shadowed))
+         }
+-        Entry::ClassDef(_, _, _, entries) => body(entries, false, shadowed),
++        // Whether `outer` in a class body can be the module is not known
++        // here, so it is taken to be.
++        Entry::ClassDef(_, _, _, entries) => body(
++            entries,
++            ModuleNames {
++                this: false,
++                outer: true,
++            },
++            shadowed,
++        ),
+         Entry::TypeAlias(_, ty, _) => constraints(ty),
+     }
+ }
+ 
+ fn expr_lets_module_escape(
+     expr: &Expr,
+-    this_is_module: bool,
++    names: ModuleNames,
+     shadowed: bool,
+     functions: &HashSet<Name>,
+ ) -> bool {
+     let is_module = |expr: &Expr| match expr {
+-        Expr::Ident(name) => (name == "module" && !shadowed) || (name == "this" && this_is_module),
++        Expr::Ident(name) => {
++            (name == "module" && !shadowed)
++                || (name == "this" && names.this)
++                || (name == "outer" && names.outer)
++        }
+         _ => false,
+     };
+-    let walk = |expr: &Expr| expr_lets_module_escape(expr, this_is_module, shadowed, functions);
+-    let walk_in = |expr: &Expr, this_is_module: bool, shadowed: bool| {
+-        expr_lets_module_escape(expr, this_is_module, shadowed, functions)
++    let walk = |expr: &Expr| expr_lets_module_escape(expr, names, shadowed, functions);
++    let walk_in = |expr: &Expr, names: ModuleNames, shadowed: bool| {
++        expr_lets_module_escape(expr, names, shadowed, functions)
+     };
+     let body = |entries: &[Entry]| {
+         entries
+             .iter()
+-            .any(|entry| entry_lets_module_escape(entry, false, shadowed, functions))
++            .any(|entry| entry_lets_module_escape(entry, names.in_body(), shadowed, functions))
+     };
+     let constraints = |ty: &crate::parser::TypeExpr| {
+         ty.constraints()
+             .into_iter()
+-            .any(|constraint| walk_in(constraint, false, shadowed))
++            .any(|constraint| walk_in(constraint, names.in_constraint(), shadowed))
+     };
+     match expr {
+         Expr::Ident(_) => is_module(expr),
+@@ -444,11 +488,11 @@ fn expr_lets_module_escape(
+         Expr::Binop(_, left, right) => walk(left) || walk(right),
+         Expr::If(cond, then_expr, else_expr) => walk(cond) || walk(then_expr) || walk(else_expr),
+         Expr::Let(name, value, body) => {
+-            walk(value) || walk_in(body, this_is_module, shadowed || name == "module")
++            walk(value) || walk_in(body, names, shadowed || name == "module")
+         }
+         Expr::Lambda(params, body) => walk_in(
+             body,
+-            this_is_module,
++            names,
+             shadowed || params.iter().any(|param| param == "module"),
+         ),
+         Expr::Is(value, ty) | Expr::As(value, ty) | Expr::Checked(value, ty) => {
+diff --git a/src/eval/entries.rs b/src/eval/entries.rs
+index 919b86c..c5e2a97 100644
+--- a/src/eval/entries.rs
++++ b/src/eval/entries.rs
+@@ -640,28 +640,26 @@ impl Evaluator {
+         }
+         // Locals of an enclosing object that alias its `this` (`local self =
+         // this`) hold the same snapshot. Drop the ones this body never names so
+-        // they are not captured by the object built here; `outer` keeps them
+-        // when the body uses `outer`, since `outer.self` would still reach them.
++        // they are not captured by the object built here.
+         let unused_this_aliases = {
+             let aliases = scope.visible_this_aliases();
+             if aliases.is_empty() {
+                 aliases
+             } else {
+                 let refs = self.body_referenced_roots(entries);
+-                if refs.contains("outer") {
+-                    Vec::new()
+-                } else {
+-                    aliases
+-                        .into_iter()
+-                        .filter(|name| !refs.contains(name))
+-                        .collect()
+-                }
++                aliases
++                    .into_iter()
++                    .filter(|name| !refs.contains(name))
++                    .collect()
+             }
+         };
+-        // `outer` is only reachable by name, so a body that never mentions it
+-        // (the common case) skips flattening the enclosing scope for it.
+-        if entries_mention(entries, "outer") || scope.type_aliases_mention("outer") {
+-            bind_outer(&mut child_scope, scope, entries, &unused_this_aliases);
++        // A generator body is part of its receiver, so it keeps the receiver's
++        // `outer`. `outer` is only reachable by name, so a body that never
++        // mentions it (the common case) does not bind it.
++        if receiver_members.is_none()
++            && (entries_mention(entries, "outer") || scope.type_aliases_mention("outer"))
++        {
++            bind_outer(&mut child_scope, scope);
+         }
+         // Class-as-a-function definitions commonly use `local self = this` so
+         // output properties can close over the amended instance. Bind `this`
+@@ -2861,41 +2859,16 @@ fn tracks_dynamic_members(entries: &[Entry]) -> bool {
+     track_dynamic_members
+ }
+ 
+-/// Set `outer` to a snapshot of the parent scope's variables as an object.
+-/// Also insert Null for any nullable-no-default properties declared in these
+-/// entries but absent from the parent scope, so that `outer.optionalProp`
+-/// resolves to Null rather than failing with "field not found".
+-pub(super) fn bind_outer(
+-    child_scope: &mut Scope,
+-    scope: &Scope,
+-    entries: &[Entry],
+-    unused_this_aliases: &[Name],
+-) {
+-    let mut outer_map = scope.flatten();
+-    // `this` inside the body is rebound to the new object, so the parent's
+-    // `this` snapshot is unreachable through `outer`. Leaving it out keeps
+-    // nested objects from holding a reference to the parent's property map,
+-    // which would otherwise force a full copy on every parent insert.
+-    outer_map.shift_remove("this");
+-    // The evaluator's own bindings (saved import identities, the module's
+-    // class, method markers) are no member of `outer`.
+-    outer_map.retain(|name, _| !name.starts_with('\0') || crate::eval::render::is_entry_key(name));
+-    for name in unused_this_aliases {
+-        outer_map.shift_remove(&**name);
+-    }
+-    for entry in entries.iter() {
+-        if let Entry::Property(prop) = entry
+-            && prop.value.is_none()
+-            && prop.body.is_none()
+-            && !has_modifier(&prop.modifiers, Modifier::Local)
+-            && !outer_map.contains_key(prop.name.as_ref())
+-            && matches!(prop.type_ann, Some(crate::parser::TypeExpr::Nullable(_)))
+-        {
+-            outer_map.insert(prop.name.as_ref().into(), Value::Null);
+-        }
++/// Binds `outer` in a body: the object the body is written in, which is the
++/// `this` of the scope around it, with that object's source. Amending
++/// `outer` then checks the types its members declare and keeps its hidden
++/// members hidden, as amending that `this` does; its locals and the
++/// evaluator's own bindings are no members of it. Where no object is around
++/// the body, `outer` stays unbound and reading it fails.
++pub(super) fn bind_outer(child_scope: &mut Scope, scope: &Scope) {
++    if let Some(outer) = scope.get("this") {
++        child_scope.set("outer", outer.clone());
+     }
+-    let outer_obj = Value::Object(Arc::new(outer_map), None);
+-    child_scope.set("outer", outer_obj);
+ }
+ 
+ /// Whether a body (or a generator in it) has a member matching `is_kind`.
+diff --git a/src/eval/listing.rs b/src/eval/listing.rs
+index cddc652..4b74532 100644
+--- a/src/eval/listing.rs
++++ b/src/eval/listing.rs
+@@ -170,7 +170,7 @@ impl Evaluator {
+         // shadow the enclosing members it reads.
+         if super::entries_mention(entries, "outer") {
+             let mut with_outer = scope.child();
+-            super::entries::bind_outer(&mut with_outer, scope, entries, &[]);
++            super::entries::bind_outer(&mut with_outer, scope);
+             // The headers are written around the body, with its `outer`.
+             with_outer.generator_header = Some(
+                 scope

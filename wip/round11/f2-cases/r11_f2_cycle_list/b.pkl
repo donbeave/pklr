@@ -1,0 +1,4 @@
+import "a.pkl"
+n = 1
+l = List(a)
+m = new Mapping { ["k"] = a }
