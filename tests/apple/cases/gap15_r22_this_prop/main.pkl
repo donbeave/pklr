@@ -1,0 +1,2 @@
+class C { p = helper(1); function helper(x) = x + 1; get = () -> this.p }
+res = (new C {}).get.apply()

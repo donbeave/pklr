@@ -1,0 +1,2 @@
+local o = new Dynamic { p = helper(1); local function helper(x) = x + 1; get = () -> this.p }
+res = o.get.apply()

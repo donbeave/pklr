@@ -572,4 +572,11 @@ cases!(
     gap15_r21_apply_param,
     gap15_r21_let_lambda,
     gap15_r21_lambda_param_call,
+    gap15_r22_this_prop,
+    gap15_r22_alias_method,
+    gap15_r22_alias_lambda,
+    gap15_r22_dynamic_this,
+    gap15_r22_not_last,
+    gap15_r22_plain,
+    gap15_r22_direct,
 );

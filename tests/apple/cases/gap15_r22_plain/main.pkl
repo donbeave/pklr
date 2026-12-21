@@ -1,0 +1,2 @@
+class C { p = 5; get = () -> this.p }
+res = (new C {}).get.apply()

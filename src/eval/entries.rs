@@ -2561,13 +2561,15 @@ impl Evaluator {
             collect_expr_refs(expr, &mut refs, &HashSet::default());
             let reads_later = refs.iter().any(|name| {
                 st.recovered_members.contains(name)
+                    // A recovered member is read through `this` from any
+                    // lambda, the last one included.
+                    || ((!st.recovered_members.is_empty() || entry_index < last_bound)
+                        && (&**name == "this" || st.this_aliases.contains(name)))
                     || (entry_index < last_bound
-                        && (&**name == "this"
-                            || st.this_aliases.contains(name)
-                            || st
-                                .member_entry_indices
-                                .get(name)
-                                .is_some_and(|bound| *bound > entry_index)))
+                        && st
+                            .member_entry_indices
+                            .get(name)
+                            .is_some_and(|bound| *bound > entry_index))
             });
             lambdas.push((entry_index, prop, refs, reads_later));
         }
