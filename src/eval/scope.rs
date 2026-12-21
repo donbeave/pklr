@@ -2007,6 +2007,26 @@ pub(super) fn mapping_amendment_scopes(source: &ObjectSource, current: &Scope) -
     (inherited, amendment)
 }
 
+/// Whether `a` and `b` are the same binding: the same function or object, or
+/// an equal plain value.
+fn same_binding(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Lambda(_, a_body, a_captured), Value::Lambda(_, b_body, b_captured)) => {
+            Arc::ptr_eq(a_body, b_body) && Arc::ptr_eq(a_captured, b_captured)
+        }
+        (Value::Object(a, _), Value::Object(b, _)) => Arc::ptr_eq(a, b),
+        (Value::Lambda(..) | Value::Object(..), _) | (_, Value::Lambda(..) | Value::Object(..)) => {
+            false
+        }
+        _ => a == b,
+    }
+}
+
+/// Whether `value` is a method, which a call reaches, rather than a lambda.
+pub(super) fn is_method_value(value: &Value) -> bool {
+    matches!(value, Value::Lambda(_, _, captured) if captured.contains_key(METHOD_LAMBDA))
+}
+
 #[cfg(test)]
 mod source_scope_tests {
     use super::*;
@@ -2126,24 +2146,4 @@ mod source_scope_tests {
         assert_eq!(int(&captured, "a"), Some(1));
         assert_eq!(int(&captured, "b"), Some(2));
     }
-}
-
-/// Whether `a` and `b` are the same binding: the same function or object, or
-/// an equal plain value.
-fn same_binding(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Lambda(_, a_body, a_captured), Value::Lambda(_, b_body, b_captured)) => {
-            Arc::ptr_eq(a_body, b_body) && Arc::ptr_eq(a_captured, b_captured)
-        }
-        (Value::Object(a, _), Value::Object(b, _)) => Arc::ptr_eq(a, b),
-        (Value::Lambda(..) | Value::Object(..), _) | (_, Value::Lambda(..) | Value::Object(..)) => {
-            false
-        }
-        _ => a == b,
-    }
-}
-
-/// Whether `value` is a method, which a call reaches, rather than a lambda.
-pub(super) fn is_method_value(value: &Value) -> bool {
-    matches!(value, Value::Lambda(_, _, captured) if captured.contains_key(METHOD_LAMBDA))
 }
