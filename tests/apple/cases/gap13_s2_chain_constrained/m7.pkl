@@ -1,0 +1,4 @@
+import "m6.pkl"
+hidden x: m6(v >= 0) = (m6) {}
+hidden y: m6(v >= 0) = (m6) {}
+v = 7

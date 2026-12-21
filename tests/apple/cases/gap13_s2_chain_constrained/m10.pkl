@@ -1,0 +1,4 @@
+import "m9.pkl"
+hidden x: m9(v >= 0) = (m9) {}
+hidden y: m9(v >= 0) = (m9) {}
+v = 10

@@ -1,0 +1,6 @@
+import "m8.pkl"
+local z = j
+hidden x = (m8) { v = z }
+hidden y = (m8) { v = z }
+j = 2
+v = 1

@@ -1,0 +1,4 @@
+import "m0.pkl"
+hidden x: m0(v >= 0) = (m0) {}
+hidden y: m0(v >= 0) = (m0) {}
+v = 1

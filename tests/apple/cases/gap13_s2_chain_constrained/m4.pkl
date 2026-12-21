@@ -1,0 +1,4 @@
+import "m3.pkl"
+hidden x: m3(v >= 0) = (m3) {}
+hidden y: m3(v >= 0) = (m3) {}
+v = 4

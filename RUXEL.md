@@ -42,5 +42,13 @@ describes them.
 - `gap13_s2_self_listing_amended`: an imported module's Listing member that
   reads itself (`x = new Listing { k; x[0] + 1 }`) keeps its own evaluated
   elements when the amender changes `k`.
+- `gap13_s2_chain_forward`: a chain of modules that amend one another's
+  hidden members, where the member reads a `local` that reads a member
+  declared later in its module, is still exponential in the chain's depth
+  (16 levels: 21 s; Apple pkl is instant). The same chain with that member
+  declared first is fast.
+- `gap13_s2_chain_constrained`: the same chain with a constrained type on the
+  amended member (`hidden x: m0(v >= 0) = (m0) {}`), and members read through
+  `this`, `module` or a method, are evaluated again for every amendment.
 
 Reported upstream: https://github.com/jdx/pklr/issues/570 (the `local` fault).

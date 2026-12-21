@@ -1,0 +1,4 @@
+import "m4.pkl"
+hidden x: m4(v >= 0) = (m4) {}
+hidden y: m4(v >= 0) = (m4) {}
+v = 5
