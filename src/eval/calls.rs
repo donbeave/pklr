@@ -1496,20 +1496,18 @@ fn is_untyped_new(expr: &Expr) -> bool {
     }
 }
 
-/// Whether the class names of `ty` are the same classes in the caller's scope
-/// as in the callee's captured one. The argument is built where it is written,
-/// so a name the two read differently, or a qualified one, would build
-/// something other than the type the parameter declares.
-fn names_resolve_alike(ty: &parser::TypeExpr, scope: &Scope, captured: &ScopeMap) -> bool {
-    use parser::TypeExpr;
-    fn same(name: &str, scope: &Scope, captured: &ScopeMap) -> bool {
-        let name = name.trim_start_matches('*');
-        // `unknown` and `nothing` name no class to build.
-        if name.contains(['.', '<', '?']) || matches!(name, "unknown" | "nothing") {
-            return false;
-        }
-        identity(scope.get(name)) == identity(captured.get(name))
-    }
+/// The scope an untyped `new` passed to a parameter of type `ty` is built in:
+/// the caller's, with each class name of `ty` that the callee's captured scope
+/// reads differently bound as the callee reads it. The argument's own members
+/// are evaluated in this scope too, so such a name is bound only when `arg`
+/// does not mention it. `None` when `ty` has a name this cannot bind (a
+/// qualified one, or `unknown`), or a name `arg` itself uses.
+fn scope_for_expected_type(
+    ty: &parser::TypeExpr,
+    arg: &Expr,
+    scope: &Scope,
+    captured: &ScopeMap,
+) -> Option<Scope> {
     /// The module a class binding is from, `None` for any other binding.
     fn identity(value: Option<&Value>) -> Option<&str> {
         match value {
@@ -1517,26 +1515,53 @@ fn names_resolve_alike(ty: &parser::TypeExpr, scope: &Scope, captured: &ScopeMap
             _ => None,
         }
     }
-    match ty {
-        TypeExpr::Named(name) => same(name, scope, captured),
-        // A constraint stores the type it constrains as a name. A quoted
-        // name is read as it is written, which this does not follow.
-        TypeExpr::Constrained(name, _, parser::BaseForm::Text) => {
-            parser::parse_type_name(name.trim_start_matches('*'))
-                .is_ok_and(|base| names_resolve_alike(&base, scope, captured))
+    /// Every class name `ty` mentions; `false` for one that is not a plain
+    /// name. `unknown` and `nothing` name no class to build, and a qualified
+    /// or quoted name is read as it is written, which this does not follow.
+    fn collect(ty: &parser::TypeExpr, found: &mut Vec<String>) -> bool {
+        use parser::TypeExpr;
+        let mut plain = |name: &str| {
+            let name = name.trim_start_matches('*');
+            let plain = !name.contains(['.', '<', '?']) && !matches!(name, "unknown" | "nothing");
+            if plain {
+                found.push(name.to_string());
+            }
+            plain
+        };
+        match ty {
+            TypeExpr::Named(name) => plain(name),
+            // A constraint stores the type it constrains as a name.
+            TypeExpr::Constrained(name, _, parser::BaseForm::Text) => {
+                match parser::parse_type_name(name.trim_start_matches('*')) {
+                    Ok(base) => collect(&base, found),
+                    Err(_) => false,
+                }
+            }
+            TypeExpr::Constrained(..) => false,
+            TypeExpr::Generic(name, args) => {
+                plain(name) && args.iter().all(|arg| collect(arg, found))
+            }
+            TypeExpr::Nullable(inner) => collect(inner, found),
+            TypeExpr::Union(types) => types.iter().all(|ty| collect(ty, found)),
         }
-        TypeExpr::Constrained(..) => false,
-        TypeExpr::Generic(name, args) => {
-            same(name, scope, captured)
-                && args
-                    .iter()
-                    .all(|arg| names_resolve_alike(arg, scope, captured))
-        }
-        TypeExpr::Nullable(inner) => names_resolve_alike(inner, scope, captured),
-        TypeExpr::Union(types) => types
-            .iter()
-            .all(|ty| names_resolve_alike(ty, scope, captured)),
     }
+    let mut found = Vec::new();
+    if !collect(ty, &mut found) {
+        return None;
+    }
+    let mut built = scope.clone();
+    for name in found {
+        let (here, there) = (scope.get(&name), captured.get(name.as_str()));
+        if identity(here) == identity(there) {
+            continue;
+        }
+        let there = there?;
+        if super::analysis::expr_mentions(arg, name.as_str()) {
+            return None;
+        }
+        built.set(&name, there.clone());
+    }
+    Some(built)
 }
 
 impl Evaluator {
@@ -1564,31 +1589,36 @@ impl Evaluator {
             let expected = declared.as_ref().and_then(|(params, types, captured)| {
                 let name = params.get(index)?;
                 let (_, ty) = types.iter().find(|(param, _)| *param == name.as_str())?;
-                names_resolve_alike(ty, scope, captured).then_some(*ty)
+                if !is_untyped_new(arg) {
+                    return None;
+                }
+                Some((*ty, scope_for_expected_type(ty, arg, scope, captured)?))
             });
             evaled.push(match expected {
-                Some(ty) if is_untyped_new(arg) => {
-                    self.eval_expecting(arg, ty, scope, depth + 1)?
+                Some((ty, type_scope)) => {
+                    self.eval_expecting(arg, ty, scope, &type_scope, depth + 1)?
                 }
-                _ => self.eval_expr(arg, scope, depth + 1)?,
+                None => self.eval_expr(arg, scope, depth + 1)?,
             });
         }
         Ok(evaled)
     }
 
     /// `arg`, an untyped `new` (see [`is_untyped_new`]), built as a `new` of
-    /// `ty`; of the branch an `if` chooses, which is built the same way.
+    /// `ty`, in `type_scope`; of the branch an `if` chooses, which is built the
+    /// same way. The condition of the `if` is read in `scope`, the caller's.
     fn eval_expecting(
         &mut self,
         arg: &Expr,
         ty: &parser::TypeExpr,
         scope: &Scope,
+        type_scope: &Scope,
         depth: usize,
     ) -> Result<Value> {
         match arg {
             Expr::New(None, entries, params) if params.is_empty() => self.eval_expr(
                 &Expr::InferredNew(ty.clone(), Arc::clone(entries)),
-                scope,
+                type_scope,
                 depth + 1,
             ),
             Expr::If(cond, then_expr, else_expr) => {
@@ -1598,7 +1628,7 @@ impl Evaluator {
                 } else {
                     else_expr
                 };
-                self.eval_expecting(chosen, ty, scope, depth + 1)
+                self.eval_expecting(chosen, ty, scope, type_scope, depth + 1)
             }
             other => self.eval_expr(other, scope, depth + 1),
         }

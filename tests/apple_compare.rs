@@ -584,4 +584,8 @@ cases!(
     gap15_r23_swap,
     gap15_r23_violation,
     gap15_r23_violation1,
+    gap15_r24_alias,
+    gap15_r24_direct,
+    gap15_r24_same_name,
+    gap15_r24_mapping,
 );

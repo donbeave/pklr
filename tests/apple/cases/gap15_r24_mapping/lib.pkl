@@ -1,0 +1,2 @@
+class A { x: Int = 1 }
+function take(v: Mapping<String, A>) = v

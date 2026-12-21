@@ -1,0 +1,3 @@
+class A { x: Int = 1 }
+typealias T = Listing<A>
+function take(v: T) = v

@@ -39,6 +39,11 @@ describes them.
   that calls a method of its class before the property; mutually recursive
   local functions; `Any` as a parameter type.
 - `gap01_module_member_in_amended_object`, `gap01_typed_object_local`.
+- `gap15_r13_shadow`: a member declared with a class type in one module and
+  amended in a second, then amended in a third that has a `local` of the
+  class's name (`local C = 42`), is built as a `Dynamic` in the third. The
+  amendment is built by the name of the class, read in the last module's
+  scope. Apple pkl reads it where the class was declared.
 - `gap15_r21_let_call`: a call `f(..)` names a function, never a value, in
   Apple pkl. pklr keeps functions and values in one namespace. A parameter
   named like the function is told apart (the function is called), but a

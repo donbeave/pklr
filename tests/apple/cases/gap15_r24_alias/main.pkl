@@ -1,0 +1,4 @@
+import "lib.pkl"
+class B { y: Int = 2 }
+typealias T = Listing<B>
+res = lib.take(new { new { x = 10 } })
