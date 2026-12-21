@@ -1,0 +1,6 @@
+class D {
+  a: Int = 1
+}
+class C {
+  function m(d: D): Int = d.a
+}

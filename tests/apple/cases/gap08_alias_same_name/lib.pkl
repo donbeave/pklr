@@ -1,0 +1,2 @@
+typealias A = Mapping<String, Int>
+function f(p: A): Int = p.length

@@ -1,0 +1,3 @@
+import "lib.pkl"
+typealias A = Listing<Int>
+x = lib.f(new { ["a"] = 1; ["b"] = 2 })
