@@ -1111,7 +1111,7 @@ fn resolve_alias_chain<'a>(
             TypeExpr::Nullable(inner) => ty = inner,
             TypeExpr::Named(name) => {
                 let name = name.trim_start_matches('*').trim_end_matches('?');
-                let Some(alias) = scope.get_type_alias(name) else {
+                let Some(alias) = alias_of(scope, name) else {
                     return Some(ty);
                 };
                 if !seen.insert(name.to_string()) {

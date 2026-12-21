@@ -1245,6 +1245,11 @@ pub(super) const TYPE_ALIAS_MARKER_PREFIX: &str = "\0typealias:";
 /// against it must bind `outer`.
 pub(super) const OUTER_READER_PREFIX: &str = "\0outer-reader:";
 
+/// Marks an imported alias (`alias#Name`) whose declared body holds a
+/// constraint: the importer's copy drops it, but a check of the type still has
+/// one to run in the declaring module.
+pub(super) const CONSTRAINED_ALIAS_PREFIX: &str = "\0constrained-alias:";
+
 pub(super) fn type_alias_marker(name: &str) -> String {
     format!("{TYPE_ALIAS_MARKER_PREFIX}{name}")
 }

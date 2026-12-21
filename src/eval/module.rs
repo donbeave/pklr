@@ -660,15 +660,22 @@ impl Evaluator {
                     name,
                     qualify_alias_body(ty, alias, &declared),
                     type_mentions(ty, "outer"),
+                    type_has_constraint(ty, &Scope::default()),
                 )
             })
             .collect();
         let bound = classes.into_inner();
-        for (name, ty, reads_outer) in qualified {
+        for (name, ty, reads_outer, constrained) in qualified {
             // The importer reaches an alias the module imported (`lib#A`) as
             // `alias.lib.A`, which `alias_of` looks up as `alias#lib.A`.
             let key = name.replacen('#', ".", 1);
             scope.set_type_alias(format!("{alias}#{key}"), ty);
+            if constrained {
+                scope.set_type_alias(
+                    format!("{CONSTRAINED_ALIAS_PREFIX}{alias}#{key}"),
+                    crate::parser::TypeExpr::Named("constrained".into()),
+                );
+            }
             // The qualified body drops the constraint that reads `outer`, so
             // the importer's bodies are told to bind it.
             if reads_outer {

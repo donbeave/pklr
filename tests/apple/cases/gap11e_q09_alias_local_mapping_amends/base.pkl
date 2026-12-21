@@ -1,0 +1,3 @@
+class S { port: Int = 0 }
+typealias Servers = Mapping<String, S>(toMap().values.every((v) -> v.port > 0))
+s: Servers

@@ -2,6 +2,7 @@
 
 use super::reference::names_reference_class;
 use super::render::display_value;
+use super::types::alias_of;
 use super::*;
 use crate::parser::{BaseForm, ConstraintHome, TypeExpr};
 
@@ -1636,6 +1637,16 @@ pub(super) fn with_constraint_receiver(constraint: &Expr, scope: &Scope) -> Opti
     changed.get().then_some(rewritten)
 }
 
+/// Whether `name` is an alias an importer bound for its module (`m.A`) whose
+/// declared body holds a constraint the importer's copy lacks.
+fn imported_alias_constrained(scope: &Scope, name: &str) -> bool {
+    name.split_once('.').is_some_and(|(root, member)| {
+        scope
+            .get_type_alias(&format!("{CONSTRAINED_ALIAS_PREFIX}{root}#{member}"))
+            .is_some()
+    })
+}
+
 /// Whether a type, after resolving visible aliases, contains a constraint.
 pub(super) fn type_has_constraint(ty: &crate::parser::TypeExpr, scope: &Scope) -> bool {
     fn visit(ty: &crate::parser::TypeExpr, scope: &Scope, aliases: &mut HashSet<Name>) -> bool {
@@ -1647,9 +1658,12 @@ pub(super) fn type_has_constraint(ty: &crate::parser::TypeExpr, scope: &Scope) -
                 // A chain of aliases is followed in a loop, not by recursion.
                 let mut name = name;
                 loop {
-                    let Some(alias) = scope.get_type_alias(name) else {
+                    let Some(alias) = alias_of(scope, name) else {
                         return false;
                     };
+                    if imported_alias_constrained(scope, name) {
+                        return true;
+                    }
                     if !aliases.insert(nm(name)) {
                         return false;
                     }
@@ -1664,9 +1678,10 @@ pub(super) fn type_has_constraint(ty: &crate::parser::TypeExpr, scope: &Scope) -
                 .iter()
                 .any(|variant| visit(variant, scope, aliases)),
             TypeExpr::Generic(name, args) => {
-                scope
-                    .get_type_alias(name)
-                    .is_some_and(|alias| aliases.insert(nm(name)) && visit(alias, scope, aliases))
+                imported_alias_constrained(scope, name)
+                    || alias_of(scope, name).is_some_and(|alias| {
+                        aliases.insert(nm(name)) && visit(alias, scope, aliases)
+                    })
                     || args.iter().any(|arg| visit(arg, scope, aliases))
             }
         }

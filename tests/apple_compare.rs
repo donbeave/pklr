@@ -372,4 +372,13 @@ cases!(
     gap11d_sp14,
     gap11d_sp15,
     gap11d_sp16,
+    gap11e_q05_alias_import_amends_bad,
+    gap11e_q05ok,
+    gap11e_q06_alias_import_amends_scalar,
+    gap11e_q07_alias_import_amends_listing,
+    gap11e_q07ok,
+    gap11e_q09_alias_local_mapping_amends,
+    gap11e_q10_alias_import_amends_class,
+    gap11e_q10ok,
+    gap11e_q13_class_constraint,
 );

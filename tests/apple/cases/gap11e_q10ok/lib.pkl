@@ -1,0 +1,2 @@
+class S { port: Int = 0 }
+typealias T = S(port > 0)
