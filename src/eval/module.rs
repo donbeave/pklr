@@ -1878,8 +1878,11 @@ impl Evaluator {
                     let type_scope = self
                         .declaring_type_scope(check, &prop.name, ty, &mut declaring_scopes)?
                         .unwrap_or(check.fallback_scope);
-                    if let Some(message) =
-                        self.constraint_failure(value, ty, &prop.name, type_scope, depth)?
+                    // A body amends what the base made, which may have been
+                    // `null`: the `Dynamic` that builds must be of the type.
+                    let whole_type = prop.value.is_none();
+                    if let Some(message) = self
+                        .constraint_failure(value, ty, &prop.name, type_scope, depth, whole_type)?
                     {
                         inherited_type_failures.insert(prop.name.clone(), message);
                     }
@@ -1893,7 +1896,7 @@ impl Evaluator {
 
     /// The failure of `value` against the constraints of `ty`, or `None` when
     /// it passes, `ty` holds no constraint, or its type cannot be checked at
-    /// run time.
+    /// run time. With `whole_type`, a type without constraints is checked too.
     fn constraint_failure(
         &mut self,
         value: &Value,
@@ -1901,8 +1904,10 @@ impl Evaluator {
         name: &Name,
         scope: &Scope,
         depth: usize,
+        whole_type: bool,
     ) -> Result<Option<String>> {
-        if !type_has_constraint(ty, scope) || !type_is_runtime_checkable(ty, scope) {
+        if !(whole_type || type_has_constraint(ty, scope)) || !type_is_runtime_checkable(ty, scope)
+        {
             return Ok(None);
         }
         match self.eval_type_check(value, ty, scope, depth + 1) {
@@ -2057,7 +2062,7 @@ impl Evaluator {
         depth: usize,
     ) -> Result<Option<String>> {
         if type_has_constraint(ty, scope) {
-            return self.constraint_failure(value, ty, name, scope, depth);
+            return self.constraint_failure(value, ty, name, scope, depth, false);
         }
         if !type_is_runtime_checkable(ty, scope) {
             return Ok(None);

@@ -1486,9 +1486,18 @@ impl Evaluator {
                 scope,
             ));
         }
-        if let Value::Null | Value::Int(_) | Value::Float(_) | Value::Bool(_) | Value::String(_) =
-            base
-        {
+        // Amending `null`, as `(null) { ... }` or a body over an inherited
+        // `x = null`, amends an empty `Dynamic`, which a declared type such
+        // as `Listing?` then checks.
+        if let Value::Null = base {
+            let empty = self.eval_expr(
+                &Expr::New(Some("Dynamic".into()), Vec::new().into(), Vec::new()),
+                scope,
+                depth + 1,
+            )?;
+            return self.eval_value_amendment(empty, overlay_entries, scope, depth);
+        }
+        if let Value::Int(_) | Value::Float(_) | Value::Bool(_) | Value::String(_) = base {
             return Err(Error::Eval(format!(
                 "Cannot instantiate, or amend an instance of, external class `{}`.",
                 value_type_name(&base)

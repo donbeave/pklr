@@ -1,0 +1,2 @@
+amends "m1.pkl"
+x { b = 2 }
