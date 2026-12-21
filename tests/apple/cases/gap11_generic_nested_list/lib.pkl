@@ -1,0 +1,4 @@
+module lib
+
+typealias Wrap<T> = List<T>(every((e) -> e is T))
+typealias WrapOuter<V> = Wrap<V>

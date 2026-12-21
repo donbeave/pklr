@@ -1,0 +1,7 @@
+import "lib.pkl"
+
+class Foo {
+  n = 1
+}
+
+x: lib.Outer<Foo> = 5

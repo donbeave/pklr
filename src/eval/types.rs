@@ -239,11 +239,26 @@ impl AliasResolver<'_> {
         if shadowed.contains(name) || self.expanding.iter().any(|n| n == name) {
             return None;
         }
-        let mut ty = self.scope.get_type_alias(name)?.clone();
+        let (alias, site) = self.scope.type_alias_with_site(name)?;
+        let mut ty = alias.clone();
+        let site = site.cloned();
         self.expanding.push(name.to_string());
         // The definition belongs to the defining scope, where names the use
-        // site redeclares still mean the enclosing aliases.
-        self.ty(&mut ty, &HashSet::default());
+        // site redeclares still mean the enclosing aliases. The argument of a
+        // generic alias belongs to the scope it was written in.
+        match site {
+            Some(site) => {
+                let mut inner = AliasResolver {
+                    scope: &site,
+                    deferred: self.deferred,
+                    bindings: Vec::new(),
+                    expanding: std::mem::take(&mut self.expanding),
+                };
+                inner.ty(&mut ty, &HashSet::default());
+                self.expanding = inner.expanding;
+            }
+            None => self.ty(&mut ty, &HashSet::default()),
+        }
         self.expanding.pop();
         Some(ty)
     }
@@ -2291,6 +2306,7 @@ pub(super) fn unresolved_type_error(
         scope,
         module_alias,
         expanding: &mut expanding,
+        parameters: Vec::new(),
     }
     .check(ty)
 }
@@ -2319,6 +2335,9 @@ struct TypeResolver<'a> {
     /// The aliases being expanded, so a recursive alias ends the walk. Each is
     /// keyed by its module identity and name.
     expanding: &'a mut std::collections::HashSet<String>,
+    /// The type parameters of the generic alias whose body is being walked,
+    /// which stand for the arguments it is applied to.
+    parameters: Vec<String>,
 }
 
 impl TypeResolver<'_> {
@@ -2376,6 +2395,9 @@ impl TypeResolver<'_> {
 
     fn check_name(&mut self, name: &str) -> Option<String> {
         let scope = self.scope;
+        if self.parameters.iter().any(|parameter| parameter == name) {
+            return None;
+        }
         if STDLIB_TYPE_NAMES.contains(&name) || name == "module" {
             return None;
         }
@@ -2479,6 +2501,7 @@ impl TypeResolver<'_> {
             scope,
             module_alias: &mut *self.module_alias,
             expanding: &mut *self.expanding,
+            parameters: generic_parameters(scope, name),
         }
         .check(alias);
         self.expanding.remove(&key);
@@ -2539,14 +2562,28 @@ impl TypeResolver<'_> {
                     break None;
                 }
                 opened.push(key);
-                let alias = scope.get_type_alias(current).expect("alias");
+                let (alias, site) = scope.type_alias_with_site(current).expect("alias");
+                // An argument of a generic alias names what it names where it
+                // was written.
+                if let Some(site) = site {
+                    let site = Scope::clone(site);
+                    break self.walk_alias(&site, current, alias);
+                }
                 match alias {
                     crate::parser::TypeExpr::Named(next)
                         if next != current && scope.get_type_alias(next).is_some() =>
                     {
                         current = next;
                     }
-                    _ => break self.check(alias),
+                    _ => {
+                        let outer = std::mem::replace(
+                            &mut self.parameters,
+                            generic_parameters(scope, current),
+                        );
+                        let error = self.check(alias);
+                        self.parameters = outer;
+                        break error;
+                    }
                 }
             };
             for key in opened {
@@ -2565,6 +2602,17 @@ impl TypeResolver<'_> {
             Some(_) => Some(format!("Expected `{name}` to be a type, but it is not.")),
             None => Some(format!("Cannot find type `{name}`.")),
         }
+    }
+}
+
+/// The type parameters of the generic alias `name` declared in `scope`, none
+/// when it is no generic alias.
+fn generic_parameters(scope: &Scope, name: &str) -> Vec<String> {
+    match scope.get_type_alias(&super::typecheck::generic_alias_key(name)) {
+        Some(crate::parser::TypeExpr::Generic(parameters, _)) => {
+            parameters.split(',').map(str::to_owned).collect()
+        }
+        _ => Vec::new(),
     }
 }
 

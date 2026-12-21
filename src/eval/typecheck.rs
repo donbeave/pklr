@@ -52,10 +52,14 @@ impl Evaluator {
             let found = self.alias_home_scope(module);
             self.constraint_homes.insert(Arc::clone(module), found);
         }
-        let mut scope = self.constraint_homes.get(module)?.clone()?;
+        // On a layer of its own, so binding a parameter does not copy the
+        // module's aliases.
+        let mut scope = self.constraint_homes.get(module)?.clone()?.child();
         for parameter in parameters.iter() {
-            if let Some(bound) = site.get_type_alias(parameter) {
-                scope.set_type_alias(parameter.as_str(), bound.clone());
+            // Only the binding the generic check made counts: another alias
+            // of the parameter's name is not its argument.
+            if let Some((bound, Some(argument_site))) = site.type_alias_with_site(parameter) {
+                scope.set_type_argument(parameter, bound.clone(), (**argument_site).clone());
             }
         }
         Some(scope)
@@ -100,8 +104,8 @@ impl Evaluator {
             return Some((alias, Some(module_scope)));
         }
         scope
-            .get_type_alias(name)
-            .map(|alias| (alias.clone(), None))
+            .type_alias_with_site(name)
+            .map(|(alias, site)| (alias.clone(), site.map(|site| (**site).clone())))
     }
 
     /// `resolve_type_alias`, except that an alias already followed on this
@@ -607,8 +611,17 @@ impl Evaluator {
             .and_then(|snapshot| snapshot.alias_definers.get(name))
             .map_or_else(|| module.to_path_buf(), Clone::clone);
         let mut module_scope = self.layered_module_scope(&definer);
-        module_scope.alias_module = Some(Arc::new(definer));
         let alias = module_scope.get_type_alias(name)?.clone();
+        // The parameters of a generic alias stand for its arguments in the body.
+        let generic = generic_alias_key(name);
+        if let Some(parameters) = self
+            .module_scopes
+            .get(&definer)
+            .and_then(|snapshot| snapshot.type_aliases.get(generic.as_str()))
+        {
+            module_scope.set_type_alias(generic, parameters.clone());
+        }
+        module_scope.alias_module = Some(Arc::new(definer));
         Some((alias, module_scope))
     }
 
@@ -1004,9 +1017,19 @@ impl Evaluator {
                 {
                     return Ok(matches);
                 }
-                if let Some(resolved) = scope.get_type_alias(name) {
+                if let Some((resolved, site)) = scope.type_alias_with_site(name) {
                     let resolved = resolved.clone();
-                    return self.eval_alias_check(val, name, &resolved, scope, depth, resolving);
+                    // An argument of a generic alias means what it means where
+                    // it was written.
+                    let site = site.cloned();
+                    return self.eval_alias_check(
+                        val,
+                        name,
+                        &resolved,
+                        site.as_deref().unwrap_or(scope),
+                        depth,
+                        resolving,
+                    );
                 }
                 // An alias of the standard library carries its constraints.
                 if let Some(source) = stdlib_alias_source(name)
@@ -1361,13 +1384,23 @@ impl Evaluator {
             }
             // An argument naming another parameter's name means what it
             // means where it was written, not the parameter.
-            let written = match arg {
+            let (written, site) = match arg {
                 TypeExpr::Named(n) if params.contains(&n.as_str()) => {
-                    use_scope.get_type_alias(n).unwrap_or(arg)
+                    match use_scope.type_alias_with_site(n) {
+                        Some((bound, bound_site)) => {
+                            (bound, bound_site.map(|site| (**site).clone()))
+                        }
+                        None => (arg, None),
+                    }
                 }
-                _ => arg,
+                _ => (arg, None),
             };
-            inner.set_type_alias(*param, written.clone());
+            // The argument's own names resolve where it was written.
+            inner.set_type_argument(
+                param,
+                written.clone(),
+                site.unwrap_or_else(|| use_scope.clone()),
+            );
         }
         let body = body.clone();
         // The parameters shadow aliases of the same name that are being

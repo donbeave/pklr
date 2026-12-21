@@ -330,6 +330,7 @@ pub(crate) struct CapturedScope {
     pub body_members: HashSet<Arc<str>>,
     pub module_identities: IndexMap<String, String>,
     pub type_aliases: TypeAliasMap,
+    pub type_arg_sites: crate::eval::TypeArgSites,
     pub type_namespace: Option<String>,
     /// Bindings that failed to evaluate, with their errors: a read of one
     /// reports its error instead of finding no such property.
@@ -505,6 +506,12 @@ impl ObjectSource {
     /// Type aliases captured alongside `scope` at the object's definition site.
     pub(crate) fn scope_type_aliases(&self) -> &TypeAliasMap {
         &self.captured.parts().type_aliases
+    }
+
+    /// Where the arguments of generic aliases captured alongside `scope` were
+    /// written.
+    pub(crate) fn scope_type_arg_sites(&self) -> &crate::eval::TypeArgSites {
+        &self.captured.parts().type_arg_sites
     }
 
     /// Whether this source only carries metadata (failed module members, an

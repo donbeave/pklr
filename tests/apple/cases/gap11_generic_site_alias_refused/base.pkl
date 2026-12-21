@@ -1,0 +1,3 @@
+open module base
+
+typealias Bounded<T> = Any(this is T)

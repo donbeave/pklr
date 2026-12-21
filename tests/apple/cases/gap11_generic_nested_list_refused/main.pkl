@@ -1,0 +1,3 @@
+import "lib.pkl"
+
+x: lib.WrapOuter<Int> = List(1, "a")

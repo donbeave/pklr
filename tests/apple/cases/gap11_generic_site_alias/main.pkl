@@ -1,0 +1,5 @@
+extends "base.pkl"
+
+typealias Mine = Int(this > 0)
+
+x: Bounded<Mine> = 5

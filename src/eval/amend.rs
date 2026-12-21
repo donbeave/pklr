@@ -544,6 +544,7 @@ impl Evaluator {
         let base_type_aliases = base_source.scope_type_aliases();
         if !base_type_aliases.is_empty() {
             eval_scope.type_aliases = Arc::new(base_type_aliases.clone());
+            eval_scope.type_arg_sites = base_source.scope_type_arg_sites().clone();
         }
         // Layer in current scope values (imports, module-level locals, etc.).
         // The same imported module can be field-pruned differently at its

@@ -2,7 +2,7 @@ use super::*;
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use rustc_hash::{FxBuildHasher, FxHashSet};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 pub(super) type FxIndexMap<K, V> = IndexMap<K, V, FxBuildHasher>;
 
@@ -136,6 +136,10 @@ pub(crate) struct Scope {
     // same map type) can be used as a scope without copying them.
     pub(super) vars: Arc<FxIndexMap<Name, Value>>,
     pub(super) type_aliases: Arc<TypeAliasMap>,
+    /// For a type parameter of a generic alias that this level binds in
+    /// `type_aliases`, the scope its argument was written in, where the
+    /// argument's own names resolve.
+    pub(super) type_arg_sites: TypeArgSites,
     pub(super) module_identities: Arc<FxIndexMap<Name, String>>,
     pub(super) poisoned: Arc<FxIndexMap<Name, String>>,
     /// Names in `vars` or `poisoned` declared by an entry written in the body
@@ -185,6 +189,43 @@ impl std::fmt::Debug for HeaderScope {
     }
 }
 
+/// The scopes the arguments of generic aliases were written in, by the name of
+/// the parameter they bind. Copy-on-write, like the maps beside it.
+#[derive(Clone, Default)]
+pub(crate) struct TypeArgSites(Arc<FxHashMap<Name, Arc<Scope>>>);
+
+impl TypeArgSites {
+    fn get(&self, name: &str) -> Option<&Arc<Scope>> {
+        self.0.get(name)
+    }
+
+    fn insert(&mut self, name: Name, site: Arc<Scope>) {
+        Arc::make_mut(&mut self.0).insert(name, site);
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for TypeArgSites {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_set().entries(self.0.keys()).finish()
+    }
+}
+
+impl PartialEq for TypeArgSites {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len()
+            && self.0.iter().all(|(name, site)| {
+                other
+                    .0
+                    .get(name)
+                    .is_some_and(|other| Arc::ptr_eq(site, other))
+            })
+    }
+}
+
 /// Empty maps shared by new scopes. Most scopes never bind anything at some
 /// of their levels (a lambda call binds no type aliases, for one), so a new
 /// scope shares these and copies one only on its first write.
@@ -192,6 +233,7 @@ impl std::fmt::Debug for HeaderScope {
 struct EmptyMaps {
     vars: Arc<ScopeMap>,
     type_aliases: Arc<TypeAliasMap>,
+    type_arg_sites: TypeArgSites,
     strings: Arc<FxIndexMap<Name, String>>,
     declared: Arc<FxHashSet<Name>>,
     this_aliases: Arc<FxHashSet<Name>>,
@@ -236,6 +278,7 @@ impl Default for Scope {
         Self {
             vars: Arc::clone(&empty.vars),
             type_aliases: Arc::clone(&empty.type_aliases),
+            type_arg_sites: empty.type_arg_sites.clone(),
             module_identities: Arc::clone(&empty.strings),
             poisoned: Arc::clone(&empty.strings),
             declared: Arc::clone(&empty.declared),
@@ -808,6 +851,35 @@ impl Scope {
         Arc::make_mut(&mut self.type_aliases).insert(name.into(), ty.into());
     }
 
+    /// Binds the type parameter `name` of a generic alias to `argument`,
+    /// which was written in `site`.
+    pub(super) fn set_type_argument(
+        &mut self,
+        name: &str,
+        argument: crate::parser::TypeExpr,
+        site: Scope,
+    ) {
+        let name = name_of(name);
+        self.type_arg_sites
+            .insert(Name::clone(&name), Arc::new(site));
+        self.set_type_alias(name, argument);
+    }
+
+    /// The type a name stands for when it is a type alias, with the scope it
+    /// was written in when it is the argument of a generic alias's parameter.
+    pub(super) fn type_alias_with_site(
+        &self,
+        name: &str,
+    ) -> Option<(&crate::parser::TypeExpr, Option<&Arc<Scope>>)> {
+        let mut level = self;
+        loop {
+            if let Some(ty) = level.type_aliases.get(name) {
+                return Some((&**ty, level.type_arg_sites.get(name)));
+            }
+            level = level.parent.as_deref()?;
+        }
+    }
+
     /// Whether a type alias visible from this scope mentions `name`. `outer`
     /// is the one name a constraint reads from where the check happens: the
     /// body that checks against the alias must bind it. The other names an
@@ -958,6 +1030,28 @@ impl Scope {
         self.parent.as_ref()?.flattened(name)
     }
 
+    /// The sites of the type arguments in effect, nearest binding first: a
+    /// level that binds a name without a site hides an outer site of it.
+    pub(super) fn flatten_type_arg_sites(&self) -> TypeArgSites {
+        let mut result = match self.parent.as_ref().map(|p| p.flatten_type_arg_sites()) {
+            Some(result) if !result.is_empty() => result,
+            _ => {
+                return if self.type_arg_sites.is_empty() {
+                    TypeArgSites::default()
+                } else {
+                    self.type_arg_sites.clone()
+                };
+            }
+        };
+        let own = &self.type_arg_sites;
+        let map = Arc::make_mut(&mut result.0);
+        map.retain(|name, _| !self.type_aliases.contains_key(&**name) || own.get(name).is_some());
+        for (name, site) in own.0.iter() {
+            map.insert(Name::clone(name), Arc::clone(site));
+        }
+        result
+    }
+
     pub(super) fn flatten_type_aliases(&self) -> TypeAliasMap {
         let mut result = match self.parent.as_ref().map(|p| p.flatten_type_aliases()) {
             Some(result) if !result.is_empty() => result,
@@ -980,6 +1074,7 @@ pub(crate) struct SourceScopeParts {
     pub(crate) declared: NameSet,
     pub(crate) module_identities: IndexMap<String, String>,
     pub(crate) type_aliases: TypeAliasMap,
+    pub(crate) type_arg_sites: TypeArgSites,
 }
 
 /// The scope an object was defined in, flattened only when something reads
@@ -1018,6 +1113,7 @@ impl PendingScope {
             declared: self.scope.flatten_declared(),
             module_identities,
             type_aliases: self.scope.flatten_type_aliases(),
+            type_arg_sites: self.scope.flatten_type_arg_sites(),
         }
     }
 }
@@ -1269,6 +1365,7 @@ pub(super) fn capture_scope_names<'a>(
         body_members: HashSet::default(),
         module_identities: scope.flatten_module_identities(),
         type_aliases: scope.flatten_type_aliases(),
+        type_arg_sites: scope.flatten_type_arg_sites(),
         type_namespace: scope.type_namespace.clone(),
         poisoned: scope.flatten_poisoned(),
     }
@@ -1282,6 +1379,7 @@ pub(super) fn capture_scope(scope: &Scope) -> CapturedScope {
         body_members: HashSet::default(),
         module_identities: scope.flatten_module_identities(),
         type_aliases: scope.flatten_type_aliases(),
+        type_arg_sites: scope.flatten_type_arg_sites(),
         type_namespace: scope.type_namespace.clone(),
         poisoned: scope.flatten_poisoned(),
     }
@@ -1306,6 +1404,7 @@ pub(super) fn capture_object_source_scope(source: &ObjectSource) -> CapturedScop
         body_members: source.body_members.clone(),
         module_identities: source.scope_module_identities().clone(),
         type_aliases: source.scope_type_aliases().clone(),
+        type_arg_sites: source.scope_type_arg_sites().clone(),
         type_namespace,
         poisoned: Vec::new(),
     }
@@ -1333,6 +1432,7 @@ pub(super) fn restore_scope(captured: &CapturedScope) -> Scope {
     if !captured.type_aliases.is_empty() {
         scope.type_aliases = Arc::new(captured.type_aliases.clone());
     }
+    scope.type_arg_sites = captured.type_arg_sites.clone();
     if !captured.poisoned.is_empty() {
         scope.poisoned = Arc::new(captured.poisoned.iter().cloned().collect());
     }

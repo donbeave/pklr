@@ -1,0 +1,4 @@
+module lib
+
+typealias Bounded<T> = Any(this is T)
+typealias Outer<U> = Bounded<U>

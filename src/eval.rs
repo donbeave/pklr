@@ -77,6 +77,7 @@ use resource::{absolute_clean, file_uri};
 pub(crate) use scope::HeaderScope;
 pub(crate) use scope::Scope as ListScope;
 pub(crate) use scope::SourceScope;
+pub(crate) use scope::TypeArgSites;
 use scope::*;
 use typecheck::*;
 use types::*;
