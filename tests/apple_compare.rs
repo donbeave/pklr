@@ -153,4 +153,5 @@ cases!(
     gap11_length_binding,
     gap11_method_shadows,
     gap11_module_amend_shadow,
+    gap11_outer_site,
 );

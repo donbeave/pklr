@@ -792,9 +792,11 @@ impl Scope {
         Arc::make_mut(&mut self.type_aliases).insert(name.into(), ty.into());
     }
 
-    /// Whether a type alias visible from this scope mentions `name`. A type
-    /// alias's constraint runs in the scope of the value being checked, so it
-    /// can read bindings such as `outer` from wherever the check happens.
+    /// Whether a type alias visible from this scope mentions `name`. `outer`
+    /// is the one name a constraint reads from where the check happens: the
+    /// body that checks against the alias must bind it. The other names an
+    /// alias's constraint reads resolve in the module that declares it, except
+    /// while that module is still being evaluated and has no saved scope.
     pub(super) fn type_aliases_mention(&self, name: &str) -> bool {
         self.type_aliases.values().any(|ty| type_mentions(ty, name))
             || self

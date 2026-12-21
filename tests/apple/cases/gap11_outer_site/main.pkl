@@ -1,0 +1,8 @@
+limit = 5
+typealias Checked = Int(this < outer.limit)
+obj {
+  limit = 1
+  inner {
+    ok = 3 is Checked
+  }
+}
