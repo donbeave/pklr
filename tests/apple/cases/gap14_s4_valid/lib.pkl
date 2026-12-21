@@ -1,0 +1,2 @@
+import "types.pkl"
+function file(n: types.SafeName) = "/srv/" + n

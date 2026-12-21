@@ -1,0 +1,17 @@
+import "types.pkl"
+import "lib.pkl"
+function file(n: types.SafeName) = "/srv/" + n
+function f(p: types.Port) = p
+function g(): types.Port = 8080
+function h(p: types.Port?): types.Port? = p
+class C {
+  function m(p: types.Port) = p
+}
+local l = (p: types.Port) -> p + 1
+a = file("etc/passwd")
+b = f(80)
+c = g()
+d = lib.file("x.txt")
+e = l.apply(1)
+m = new C {}.m(443)
+n = h(null)

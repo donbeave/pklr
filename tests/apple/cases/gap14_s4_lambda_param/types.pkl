@@ -1,0 +1,2 @@
+typealias SafeName = String(!contains(".."))
+typealias Port = Int(this > 0)

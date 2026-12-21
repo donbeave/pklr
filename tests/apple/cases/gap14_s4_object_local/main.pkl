@@ -1,0 +1,6 @@
+import "types.pkl"
+function f(n) = new Dynamic {
+  local p: types.Port = n
+  v = p
+}
+x = f(-1)

@@ -1822,6 +1822,19 @@ pub(super) fn unmarked_generic(name: &str) -> Option<crate::parser::TypeExpr> {
         .flatten()
 }
 
+/// Whether `name` is `m.X` for `m` an import of a user module. The type check
+/// finds `X` through the module (see `shadowed_import_check`) from any scope
+/// that records the import, a function's call scope included, where the
+/// importer's bindings of the module's aliases are not.
+fn names_imported_type(scope: &Scope, name: &str) -> bool {
+    name.split_once('.').is_some_and(|(module, member)| {
+        !member.contains('.')
+            && scope
+                .module_identity(module)
+                .is_some_and(|identity| !identity.starts_with("pkl:"))
+    })
+}
+
 pub(super) fn type_is_runtime_checkable(ty: &crate::parser::TypeExpr, scope: &Scope) -> bool {
     use crate::parser::TypeExpr;
     match ty {
@@ -1859,6 +1872,7 @@ pub(super) fn type_is_runtime_checkable(ty: &crate::parser::TypeExpr, scope: &Sc
                 || stdlib_alias_source(runtime_name).is_some()
                 || alias_of(scope, runtime_name).is_some()
                 || resolve_dotted(scope, runtime_name).is_some()
+                || names_imported_type(scope, runtime_name)
         }
         TypeExpr::Nullable(inner) => type_is_runtime_checkable(inner, scope),
         TypeExpr::Union(variants) => variants

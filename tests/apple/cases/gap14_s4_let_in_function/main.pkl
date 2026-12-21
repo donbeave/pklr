@@ -1,0 +1,3 @@
+import "types.pkl"
+function f(n) = let (p: types.Port = n) p
+x = f(-1)

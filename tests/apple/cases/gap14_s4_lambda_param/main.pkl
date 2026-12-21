@@ -1,0 +1,3 @@
+import "types.pkl"
+f = (p: types.Port) -> p
+x = f.apply(-1)

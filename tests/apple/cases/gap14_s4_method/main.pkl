@@ -1,0 +1,5 @@
+import "types.pkl"
+class C {
+  function m(p: types.Port) = p
+}
+x = new C {}.m(-1)
