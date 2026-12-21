@@ -330,6 +330,59 @@ impl Evaluator {
         }
     }
 
+    /// `prop`, a member of an imported module, as an amendment of the module
+    /// evaluates it: a member that reads no other member of the module, and
+    /// has no constraint to check against one, is what the module's own
+    /// evaluation made of it however it is amended, so it keeps that value.
+    /// Evaluating every member again for each amendment costs a module's size
+    /// per `(lib) {}`, and compounds along a chain of modules that amend one
+    /// another's members, where Pkl evaluates only what is read.
+    fn settled_member(
+        &self,
+        prop: &Arc<Property>,
+        scope: &Scope,
+        member_names: &HashSet<Name>,
+    ) -> Arc<Property> {
+        let reads_a_member = |name: &Name| {
+            matches!(
+                &**name,
+                "this" | "module" | "super" | "outer" | DYNAMIC_SIBLING_REF
+            ) || member_names.contains(name)
+                || (scope.module_identity(name).is_none()
+                    && scope.get(name).is_some_and(|value| {
+                        !matches!(value, Value::Object(_, Some(source))
+                            if source.kind == ObjectKind::Class)
+                    }))
+        };
+        if prop.is_method
+            || has_modifier(&prop.modifiers, Modifier::Local)
+            || (prop.value.is_none() && prop.body.is_none())
+            || prop
+                .type_ann
+                .as_ref()
+                .is_some_and(|ty| type_has_constraint(ty, scope))
+            || property_reference_names(prop).iter().any(reads_a_member)
+        {
+            return Arc::clone(prop);
+        }
+        match scope.get(&prop.name) {
+            Some(value) if !matches!(value, Value::Failed(_) | Value::Lambda(..)) => {
+                Arc::new(Property {
+                    value: Some(Expr::TemplateLocals(
+                        LocalBindings(Arc::new(vec![(
+                            nm(SETTLED),
+                            LocalBinding::Value(value.clone()),
+                        )])),
+                        Box::new(Expr::Ident(SETTLED.into())),
+                    )),
+                    body: None,
+                    ..(**prop).clone()
+                })
+            }
+            _ => Arc::clone(prop),
+        }
+    }
+
     /// Whether a module the one at `child` amends or extends, directly or
     /// through its bases, had saved no scope when `child` layered it: it was
     /// still being evaluated, so `child`'s scope lacks what it binds.
@@ -1795,9 +1848,18 @@ impl Evaluator {
         {
             Vec::new()
         } else {
+            let member_names: HashSet<Name> = effective_late_properties
+                .keys()
+                .cloned()
+                .chain(locals.iter().map(|(name, _)| name.clone()))
+                .chain(module.body.iter().filter_map(|entry| match entry {
+                    Entry::Property(prop) => Some(prop.name.clone()),
+                    _ => None,
+                }))
+                .collect();
             effective_late_properties
                 .values()
-                .map(|prop| Entry::Property(Arc::clone(prop)))
+                .map(|prop| Entry::Property(self.settled_member(prop, &scope, &member_names)))
                 .collect()
         };
         let source = if module_entries.is_empty()
@@ -3949,6 +4011,9 @@ const MODULE_HIDDEN: &str = "\0module-hidden";
 
 /// The prefix of the scope variable that holds the value a base made of a
 /// member this module amends, which the amendment builds on.
+/// The name a member kept as evaluated is bound to (see `settled_member`).
+const SETTLED: &str = "\0settled-member";
+
 const BASE_VALUE: &str = "\0base-value:";
 
 /// The value of a module as seen from inside it: `module` and `this`.

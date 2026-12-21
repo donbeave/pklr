@@ -1,0 +1,4 @@
+import "m7.pkl"
+hidden x = (m7) {}
+hidden y = (m7) {}
+v = 8

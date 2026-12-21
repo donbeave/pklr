@@ -1,0 +1,4 @@
+import "m5.pkl"
+hidden x = (m5) {}
+hidden y = (m5) {}
+v = 6

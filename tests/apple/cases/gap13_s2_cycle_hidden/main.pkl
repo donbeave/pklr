@@ -1,0 +1,5 @@
+open module main
+import "b.pkl"
+port = 80
+hidden r = (b) { port = 1 }
+hidden s = (b) { port = 2 }

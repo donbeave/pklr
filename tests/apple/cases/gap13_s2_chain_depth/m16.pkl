@@ -1,0 +1,4 @@
+import "m15.pkl"
+hidden x = (m15) {}
+hidden y = (m15) {}
+v = 16

@@ -1,0 +1,4 @@
+import "m2.pkl"
+hidden x = (m2) {}
+hidden y = (m2) {}
+v = 3
