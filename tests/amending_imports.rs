@@ -91,7 +91,7 @@ fn merging_a_child_import_keeps_the_failed_members_of_the_base_import() {
     );
     write(
         "hk.pkl",
-        "amends \"mid.pkl\"\nimport \"Lib.pkl\"\nlocal other = Lib.ok\nvalue { ok2 = other }\n",
+        "amends \"mid.pkl\"\nimport \"Lib.pkl\"\nlocal other = Lib.ok\nvalue { ok = other }\n",
     );
     let result = pklr::eval_to_json(&dir.join("hk.pkl"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -152,5 +152,6 @@ fn a_failed_member_only_the_child_reads_still_fails() {
     let error = result
         .expect_err("reading a failed member must fail")
         .to_string();
-    assert!(error.contains("`bad`"), "{error}");
+    // pkl 0.33.1 says `boom`, the failed member's own message.
+    assert!(error.contains("boom"), "{error}");
 }
