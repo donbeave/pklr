@@ -1,0 +1,3 @@
+lim = 10
+local bound = lim
+x: String|Int(this < bound) = 5

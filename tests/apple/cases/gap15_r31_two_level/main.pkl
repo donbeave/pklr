@@ -1,0 +1,3 @@
+import "lib.pkl"
+m = (lib) { z = 1 }
+bad = (m) { lim = 3 }

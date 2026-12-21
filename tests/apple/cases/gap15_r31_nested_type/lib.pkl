@@ -1,0 +1,3 @@
+lim = 10
+local bound = lim
+x: Listing<Int(this < bound)>? = new { 5 }

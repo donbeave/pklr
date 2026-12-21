@@ -2499,6 +2499,23 @@ pub(super) fn with_template_locals(
     }
 }
 
+/// `prop` with the constraints of its declared type reading `locals`, the
+/// `local` members of its module that follow the amended members. A constraint
+/// is checked where the amendment is, which cannot see those members.
+pub(super) fn with_type_locals(prop: &Arc<Property>, locals: &LocalBindings) -> Arc<Property> {
+    match prop
+        .type_ann
+        .as_ref()
+        .and_then(|ty| shadow_type_reads(ty, &locals.0))
+    {
+        Some(type_ann) => Arc::new(Property {
+            type_ann: Some(type_ann),
+            ..(**prop).clone()
+        }),
+        None => Arc::clone(prop),
+    }
+}
+
 /// Replace the base members that `body` overrides with `null`, so building the
 /// base never evaluates a value the amendment is about to replace. The member
 /// keeps its position. Nothing is replaced when another base member could read

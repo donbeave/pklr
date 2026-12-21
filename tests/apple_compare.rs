@@ -520,4 +520,12 @@ cases!(
     gap14_s4_return,
     gap14_s4_union,
     gap14_s4_valid,
+    gap15_r31_amend_local_constraint,
+    gap15_r31_amends,
+    gap15_r31_method,
+    gap15_r31_nested_type,
+    gap15_r31_transitive,
+    gap15_r31_two_level,
+    gap15_r31_union_type,
+    gap15_r31_valid,
 );

@@ -1860,6 +1860,14 @@ impl Evaluator {
             }))
         {
             let locals = (!inherited).then_some(template_locals.as_ref()).flatten();
+            let own;
+            let prop = match locals {
+                Some(locals) => {
+                    own = with_type_locals(prop, locals);
+                    &own
+                }
+                None => prop,
+            };
             let prop = match effective_late_properties.get(&prop.name) {
                 Some(base) => compose_amended_object(base, prop, locals, &scope),
                 None => match (&prop.value, locals) {
