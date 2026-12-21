@@ -138,7 +138,10 @@ pub(crate) fn run<R: Send>(mut f: impl FnMut(bool) -> R + Send) -> R {
     if IN_RUN.with(Cell::get) {
         return f(false);
     }
-    if PREFER_LARGE.load(Ordering::Relaxed)
+    // Unit tests read thread-local counters that an evaluation must update on
+    // the test's own thread, and what one test learns would reach the rest.
+    if !cfg!(test)
+        && PREFER_LARGE.load(Ordering::Relaxed)
         && let Some(value) = on_large_thread(&mut f)
     {
         return value;
