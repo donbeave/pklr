@@ -1,0 +1,3 @@
+import "lib.pkl"
+class B extends lib.A { max = 1000; n = 500 }
+b: lib.A = new B {}

@@ -1,0 +1,3 @@
+open class A { local function ok(x) = x > 0; n: Int(ok(this)) = 1 }
+class B extends A { function ok(x) = true; n = -1 }
+b = new B {}

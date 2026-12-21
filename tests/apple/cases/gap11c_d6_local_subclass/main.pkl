@@ -1,0 +1,3 @@
+amends "base.pkl"
+local class B extends A { max = 1000; n = 500 }
+a = new B {}

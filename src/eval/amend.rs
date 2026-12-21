@@ -743,9 +743,13 @@ impl Evaluator {
                 // `map` omits hidden members, while an object's saved scope
                 // keeps their final values. Both are visible to a property
                 // constraint on this instance.
+                // A `local` member of the class is no member of the instance: a
+                // subclass member of the same name is another one.
                 let declares = |name: &str| {
                     owner.entries.iter().any(|entry| {
-                        matches!(entry, Entry::Property(declared) if *declared.name == *name)
+                        matches!(entry, Entry::Property(declared)
+                            if *declared.name == *name
+                                && !has_modifier(&declared.modifiers, Modifier::Local))
                     })
                 };
                 let add_members = |members: &mut Scope| {
@@ -761,11 +765,12 @@ impl Evaluator {
                         }
                         // The declaring class's `local` members are read by
                         // the constraint too, as this instance holds them. One
-                        // an instance declares again is not that member: it is
-                        // computed from this instance's members below.
-                        let instance_locals = local_property_names(&source.entries);
+                        // that a member of the instance, `local` or not, takes
+                        // the name of is not that member: it is computed from
+                        // this instance's members below.
+                        let instance_names = property_names(&source.entries);
                         for local in declared_locals(owner, owner_index) {
-                            if instance_locals
+                            if instance_names
                                 .iter()
                                 .filter(|name| **name == local.name)
                                 .count()
@@ -2713,14 +2718,12 @@ fn declared_type_owner<'a>(base_source: &'a ObjectSource, name: &str) -> (&'a Ob
         .unwrap_or((base_source, 0))
 }
 
-/// The names of the `local` properties among `entries`.
-fn local_property_names(entries: &[Entry]) -> Vec<Name> {
+/// The names of the properties among `entries`, `local` or not, once for each.
+fn property_names(entries: &[Entry]) -> Vec<Name> {
     entries
         .iter()
         .filter_map(|entry| match entry {
-            Entry::Property(prop) if has_modifier(&prop.modifiers, Modifier::Local) => {
-                Some(prop.name.clone())
-            }
+            Entry::Property(prop) => Some(prop.name.clone()),
             _ => None,
         })
         .collect()
@@ -2787,9 +2790,10 @@ fn type_declaration_index(source: &ObjectSource, name: &str) -> Option<usize> {
 
 impl Evaluator {
     /// Bind into `members` the `local` properties of the class that declares
-    /// the type at `index` of `owner` which `source`, an instance of it,
-    /// declares again. The class's own is a different member, computed from
-    /// the members of this instance, not the instance's replacement.
+    /// the type at `index` of `owner` whose name `source`, an instance of it,
+    /// gives to another member, `local` or not. The class's own is a different
+    /// member, computed from the members of this instance, not the instance's
+    /// replacement.
     fn redeclared_locals(
         &mut self,
         owner: &ObjectSource,
@@ -2801,9 +2805,9 @@ impl Evaluator {
         let Some(source) = source else {
             return Ok(());
         };
-        let instance_locals = local_property_names(&source.entries);
+        let instance_names = property_names(&source.entries);
         for local in declared_locals(owner, index) {
-            let redeclared = instance_locals
+            let redeclared = instance_names
                 .iter()
                 .filter(|name| **name == local.name)
                 .count()

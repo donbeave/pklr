@@ -294,4 +294,8 @@ cases!(
     gap11_text_nested_nullable_site,
     gap11_text_nested_ok,
     gap11_text_own_class,
+    gap11c_d6_local_subclass,
+    gap11c_d7_subclass_pub,
+    gap11c_d8_subclass_pub_import,
+    gap11c_d9_subclass_fn,
 );

@@ -1,0 +1,2 @@
+open class A { local max = 10; n: Int(this < max) = 1 }
+a: A = new {}
