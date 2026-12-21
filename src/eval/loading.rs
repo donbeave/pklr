@@ -922,8 +922,14 @@ impl Evaluator {
     pub(super) fn amended_module_name(&mut self, module: &Module, path: &Path) -> String {
         let mut name = module_display_name(module, path);
         let mut current = (module.amends.clone(), path.to_path_buf());
-        for _ in 0..self.max_depth {
+        for step in 0.. {
             let (Some(uri), from) = current else { break };
+            // The chain goes on past what the caller's stack follows.
+            crate::stack::note_levels(step + 1);
+            if step >= self.max_depth {
+                crate::stack::limit_hit();
+                break;
+            }
             let local = uri.starts_with("file:") || self.is_path_scheme(&uri);
             if uri.contains("://") && !local {
                 break;
@@ -947,10 +953,16 @@ impl Evaluator {
             module.amends.clone().or_else(|| module.extends.clone()),
             path.to_path_buf(),
         );
-        for _ in 0..self.max_depth {
+        for step in 0.. {
             let (Some(uri), from) = current else {
                 return false;
             };
+            // The chain goes on past what the caller's stack follows.
+            crate::stack::note_levels(step + 1);
+            if step >= self.max_depth {
+                crate::stack::limit_hit();
+                return false;
+            }
             if uri.starts_with("pkl:") {
                 return true;
             }

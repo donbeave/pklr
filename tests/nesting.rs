@@ -235,3 +235,43 @@ fn reusing_an_evaluator_after_a_deep_result_frees_it_on_a_large_stack() {
         .unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A chain of `n` modules, each amending the next, in a new directory. The
+/// last declares `name` and a property `base`; the first is returned.
+fn amends_chain(n: usize, tag: &str, leaf_body: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("pklr-nesting-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for i in 0..n {
+        let body = if i == 0 { leaf_body } else { "" };
+        let source = if i + 1 == n {
+            format!("module chain_root\nbase = 1\n{body}")
+        } else {
+            format!("amends \"m{}.pkl\"\n{body}", i + 1)
+        };
+        std::fs::write(dir.join(format!("m{i}.pkl")), source).unwrap();
+    }
+    dir.join("m0.pkl")
+}
+
+#[test]
+fn an_amends_chain_past_the_depth_limit_still_names_its_root_module() {
+    // 40 is past the 32 levels the first run on the caller's stack follows.
+    let leaf = amends_chain(40, "chain-name", "missing = 2\n");
+    let error = pklr::eval_to_json(&leaf).unwrap_err().to_string();
+    assert!(error.contains("`missing`"), "{error}");
+    assert!(error.contains("module `chain_root`"), "{error}");
+    let _ = std::fs::remove_dir_all(leaf.parent().unwrap());
+}
+
+#[test]
+fn an_amends_chain_past_the_depth_limit_evaluates_the_same_twice() {
+    let leaf = amends_chain(40, "chain-twice", "extra = 2\nbase = 3\n");
+    // The second evaluation starts where the first one ended up.
+    let first = pklr::eval_to_json(&leaf);
+    let second = pklr::eval_to_json(&leaf);
+    assert_eq!(
+        first.as_ref().map_err(ToString::to_string),
+        second.as_ref().map_err(ToString::to_string)
+    );
+    let _ = std::fs::remove_dir_all(leaf.parent().unwrap());
+}
