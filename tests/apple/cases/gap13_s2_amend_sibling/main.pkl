@@ -1,0 +1,6 @@
+import "lib.pkl"
+x = (lib) { a = 5 }
+y = (lib) {}
+z = (lib) { a = 5 }
+w = (lib) { a = 1 }
+u = (lib) { a = 7; h = 100 }

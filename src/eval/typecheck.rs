@@ -62,9 +62,12 @@ impl Evaluator {
             TypeExpr::Named(name) => {
                 let (root, member) = name.split_once('.')?;
                 let identity = scope.module_identity(root)?.clone();
-                let declaring = self.module_type_scope(&identity)?;
+                // Read straight off the saved scope: this runs for every call
+                // of a function with such a parameter.
+                let key = self.module_scope_key(&identity)?;
+                let alias = self.module_scopes.get(&key)?.type_aliases.get(member)?;
                 // A bound alias body keeps a generic as text, `Listing<String>`.
-                let target = match declaring.get_type_alias(member)? {
+                let target = match &**alias {
                     TypeExpr::Named(text) if text.contains('<') => {
                         crate::parser::parse_type_name(text).ok()?
                     }

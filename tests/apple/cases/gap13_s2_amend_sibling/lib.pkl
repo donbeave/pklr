@@ -1,0 +1,5 @@
+a = 1
+hidden h = a + 1
+vis = h * 2
+hidden o = new Dynamic { n = a }
+res = o.n

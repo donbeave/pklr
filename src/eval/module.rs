@@ -331,23 +331,39 @@ impl Evaluator {
     }
 
     /// `prop`, a member of an imported module, as an amendment of the module
-    /// evaluates it: a member that reads no other member of the module, and
-    /// has no constraint to check against one, is what the module's own
-    /// evaluation made of it however it is amended, so it keeps that value.
-    /// Evaluating every member again for each amendment costs a module's size
-    /// per `(lib) {}`, and compounds along a chain of modules that amend one
-    /// another's members, where Pkl evaluates only what is read.
+    /// evaluates it. Evaluating every member again for each amendment costs a
+    /// module's size per `(lib) {}`, and compounds along a chain of modules
+    /// that amend one another's members, where Pkl evaluates only what is
+    /// read. So a member keeps what the module's own evaluation made of it
+    /// when the amendment cannot change that:
+    ///
+    /// - one that reads no other member of the module (and has no constraint
+    ///   to check against one) is that value however it is amended;
+    /// - one that reads members is a function of the values it reads, which
+    ///   it remembers (the way a `local` read by an amending module does), so
+    ///   an amendment that leaves them as they are does not evaluate it again.
+    ///   An import is no input: the module it names is the same one whichever
+    ///   amendment reads it, though an import cycle builds its value anew for
+    ///   each level it unrolls.
+    ///
+    /// A member read through `this`, `module`, `super`, `outer`, a computed
+    /// key or a method is no function of the names it mentions, and is
+    /// evaluated for every amendment.
     fn settled_member(
         &self,
         prop: &Arc<Property>,
         scope: &Scope,
         member_names: &HashSet<Name>,
     ) -> Arc<Property> {
-        let reads_a_member = |name: &Name| {
+        let unreadable = |name: &Name| {
             matches!(
                 &**name,
                 "this" | "module" | "super" | "outer" | DYNAMIC_SIBLING_REF
-            ) || member_names.contains(name)
+            )
+        };
+        let reads_a_member = |name: &Name| {
+            unreadable(name)
+                || member_names.contains(name)
                 || (scope.module_identity(name).is_none()
                     && scope.get(name).is_some_and(|value| {
                         !matches!(value, Value::Object(_, Some(source))
@@ -361,26 +377,66 @@ impl Evaluator {
                 .type_ann
                 .as_ref()
                 .is_some_and(|ty| type_has_constraint(ty, scope))
-            || property_reference_names(prop).iter().any(reads_a_member)
         {
             return Arc::clone(prop);
         }
-        match scope.get(&prop.name) {
-            Some(value) if !matches!(value, Value::Failed(_) | Value::Lambda(..)) => {
-                Arc::new(Property {
-                    value: Some(Expr::TemplateLocals(
-                        LocalBindings(Arc::new(vec![(
-                            nm(SETTLED),
-                            LocalBinding::Value(value.clone()),
-                        )])),
-                        Box::new(Expr::Ident(SETTLED.into())),
-                    )),
-                    body: None,
-                    ..(**prop).clone()
-                })
-            }
-            _ => Arc::clone(prop),
+        let Some(own) = scope
+            .get(&prop.name)
+            .filter(|value| !matches!(value, Value::Failed(_) | Value::Lambda(..)))
+            .cloned()
+        else {
+            return Arc::clone(prop);
+        };
+        let refs = property_reference_names(prop);
+        let settled = |expr: Expr, bindings: Vec<(Name, LocalBinding)>| {
+            Arc::new(Property {
+                value: Some(Expr::TemplateLocals(
+                    LocalBindings(Arc::new(bindings)),
+                    Box::new(expr),
+                )),
+                body: None,
+                ..(**prop).clone()
+            })
+        };
+        if !refs.iter().any(reads_a_member) {
+            return settled(
+                Expr::Ident(SETTLED.into()),
+                vec![(nm(SETTLED), LocalBinding::Value(own))],
+            );
         }
+        let opaque = |name: &Name| {
+            unreadable(name)
+                || (member_names.contains(name)
+                    && !scope.get(name).is_some_and(|value| {
+                        !matches!(value, Value::Failed(_) | Value::Lambda(..))
+                    }))
+                || scope
+                    .get(name)
+                    .is_some_and(|value| matches!(value, Value::Lambda(..)))
+        };
+        if prop.value.is_none() || refs.iter().any(opaque) {
+            return Arc::clone(prop);
+        }
+        let mut reads: Vec<Name> = refs
+            .iter()
+            .filter(|name| **name != prop.name && scope.module_identity(name).is_none())
+            .cloned()
+            .collect();
+        reads.sort();
+        let inputs: LateInputs = reads
+            .iter()
+            .filter_map(|name| Some((name.clone(), scope.get(name)?.clone())))
+            .collect();
+        let late = LateLocal::new(
+            Arc::clone(prop),
+            Arc::new(LocalTypes::default()),
+            Some(reads.into()),
+        );
+        late.remember(inputs, own);
+        settled(
+            Expr::Ident(SETTLED.into()),
+            vec![(nm(SETTLED), LocalBinding::Late(Arc::new(late)))],
+        )
     }
 
     /// Whether a module the one at `child` amends or extends, directly or

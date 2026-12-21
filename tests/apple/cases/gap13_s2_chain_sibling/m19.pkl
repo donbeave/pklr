@@ -1,0 +1,5 @@
+import "m18.pkl"
+hidden x = (m18) { v = k }
+hidden y = (m18) { v = k }
+k = 19
+v = 19

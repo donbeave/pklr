@@ -1,0 +1,5 @@
+import "m20.pkl"
+hidden x = (m20) { v = k }
+hidden y = (m20) { v = k }
+k = 21
+v = 21

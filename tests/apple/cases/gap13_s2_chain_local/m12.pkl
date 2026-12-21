@@ -1,0 +1,5 @@
+import "m11.pkl"
+local z = 12
+hidden x = (m11) { v = z }
+hidden y = (m11) { v = z }
+v = 12
