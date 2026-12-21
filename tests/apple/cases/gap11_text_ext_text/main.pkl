@@ -1,0 +1,6 @@
+extends "base.pkl"
+obj {
+  local function ok(s: String): Boolean = true
+  v = List("zzz") is T
+}
+y: T = List("zzz")

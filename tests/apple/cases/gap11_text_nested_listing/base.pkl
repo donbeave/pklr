@@ -1,0 +1,6 @@
+module base
+typealias T = Listing<String(ok(this))>(!isEmpty)
+const local function ok(s: String): Boolean = s == "a"
+class C {
+  p: T
+}

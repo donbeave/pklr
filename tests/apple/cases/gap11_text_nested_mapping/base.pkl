@@ -1,0 +1,6 @@
+module base
+typealias T = Mapping<String, Int(ok(this))>(!isEmpty)
+const local function ok(i: Int): Boolean = i < 5
+class C {
+  p: T
+}

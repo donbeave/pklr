@@ -732,8 +732,8 @@ impl Evaluator {
             TypeExpr::Generic(name, args) => (name.trim_start_matches('*'), args),
             // The base of a constrained type names the element, as for a
             // declared property.
-            TypeExpr::Constrained(base, ..) => {
-                let base = crate::parser::parse_type_name(base).ok()?;
+            TypeExpr::Constrained(base, constraint, _) => {
+                let base = crate::parser::parse_constrained_base(base, constraint).ok()?;
                 if matches!(base, TypeExpr::Constrained(..)) {
                     return None;
                 }
@@ -1141,7 +1141,7 @@ impl Evaluator {
                     accepted
                 } else if *form == BaseForm::Text
                     && base.contains('<')
-                    && let Ok(generic) = crate::parser::parse_type_name(base)
+                    && let Ok(generic) = crate::parser::parse_constrained_base(base, constraint)
                 {
                     // `Listing<Int>(length == 2)`: the base keeps its type
                     // arguments, which constrain the elements.
@@ -1941,8 +1941,8 @@ impl Evaluator {
         }
         // A value of the wrong base type is reported against the base, not
         // against the constraint it never reached.
-        if let crate::parser::TypeExpr::Constrained(base, ..) = ty
-            && let Ok(base) = crate::parser::parse_type_name(base)
+        if let crate::parser::TypeExpr::Constrained(base, constraint, _) = ty
+            && let Ok(base) = crate::parser::parse_constrained_base(base, constraint)
             && !matches!(base, crate::parser::TypeExpr::Constrained(..))
         {
             self.check_declared_value(val, &base, scope, depth)?;

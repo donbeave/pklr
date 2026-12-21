@@ -71,6 +71,64 @@ pub(crate) fn parse_type_name(name: &str) -> Result<TypeExpr> {
     Parser::new(&tokens, name, "<type>").parse_type()
 }
 
+/// `parse_type_name` for the text a constrained type keeps of its base
+/// (`List<String(ok(this))>` of `List<String(ok(this))>(!isEmpty)`). The
+/// constraints written in its type arguments sit beside `constraint` in the
+/// source, so they resolve where it does: the text holds no module or alias
+/// to say so.
+#[cfg(feature = "eval-core")]
+pub(crate) fn parse_constrained_base(base: &str, constraint: &Expr) -> Result<TypeExpr> {
+    let mut ty = parse_type_name(base)?;
+    if let Some(home @ ConstraintHome::Alias { .. }) = first_constraint_home(constraint) {
+        place_constraints(&mut ty, home);
+    }
+    Ok(ty)
+}
+
+#[cfg(feature = "eval-core")]
+fn first_constraint_home(expr: &Expr) -> Option<&ConstraintHome> {
+    match expr {
+        Expr::Constraint(_, _, home) => Some(home),
+        Expr::Binop(BinOp::And, left, right) => {
+            first_constraint_home(left).or_else(|| first_constraint_home(right))
+        }
+        _ => None,
+    }
+}
+
+/// Make the constraints of `ty` that are written in its type arguments, and
+/// not inside another constraint's expression, resolve in `home`.
+#[cfg(feature = "eval-core")]
+fn place_constraints(ty: &mut TypeExpr, home: &ConstraintHome) {
+    match ty {
+        TypeExpr::Named(_) => {}
+        TypeExpr::Nullable(inner) => place_constraints(inner, home),
+        TypeExpr::Union(variants) => {
+            for variant in variants {
+                place_constraints(variant, home);
+            }
+        }
+        TypeExpr::Generic(_, args) => {
+            for arg in args {
+                place_constraints(arg, home);
+            }
+        }
+        TypeExpr::Constrained(_, constraint, _) => place_in_constraint(constraint, home),
+    }
+}
+
+#[cfg(feature = "eval-core")]
+fn place_in_constraint(expr: &mut Expr, home: &ConstraintHome) {
+    match expr {
+        Expr::Constraint(_, _, own) => *own = home.clone(),
+        Expr::Binop(BinOp::And, left, right) => {
+            place_in_constraint(left, home);
+            place_in_constraint(right, home);
+        }
+        _ => {}
+    }
+}
+
 /// The nesting limit of the parser and lexer on a stack of unknown size, such
 /// as a direct call to [`parse`]. Evaluation runs on a large stack of its own,
 /// where the parser allows far deeper nesting.

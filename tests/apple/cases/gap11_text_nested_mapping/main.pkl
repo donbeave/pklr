@@ -1,0 +1,5 @@
+import "base.pkl"
+x = new base.C {
+  local function ok(i: Int): Boolean = true
+  p { ["a"] = 9 }
+}

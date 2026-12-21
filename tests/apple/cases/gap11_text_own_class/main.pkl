@@ -1,0 +1,9 @@
+typealias T = List<String(ok(this))>(!isEmpty)
+const local function ok(s: String): Boolean = s == "a"
+class C {
+  p: T
+}
+x = new C {
+  local function ok(s: String): Boolean = true
+  p = List("zzz")
+}

@@ -1,0 +1,3 @@
+import "base.pkl"
+local function ok(i: Int): Boolean = true
+x: base.T = new Mapping { ["a"] = 9 }
