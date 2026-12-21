@@ -298,4 +298,12 @@ cases!(
     gap11c_d7_subclass_pub,
     gap11c_d8_subclass_pub_import,
     gap11c_d9_subclass_fn,
+    gap11c_t1,
+    gap11c_t10,
+    gap11c_t12,
+    gap11c_t1q,
+    gap11c_t20,
+    gap11c_t25,
+    gap11c_t26,
+    gap11c_t5,
 );

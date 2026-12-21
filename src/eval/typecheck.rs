@@ -1053,16 +1053,19 @@ impl Evaluator {
                 if let Some((resolved, site)) = scope.type_alias_with_site(name) {
                     let resolved = resolved.clone();
                     // An argument of a generic alias means what it means where
-                    // it was written.
-                    let site = site.cloned();
-                    return self.eval_alias_check(
-                        val,
-                        name,
-                        &resolved,
-                        site.as_deref().unwrap_or(scope),
-                        depth,
-                        resolving,
-                    );
+                    // it was written. It is no alias of its own, so another
+                    // alias that has the name of its parameter is not a cycle
+                    // through it.
+                    if let Some(site) = site.cloned() {
+                        return self.eval_type_check_in(
+                            val,
+                            &resolved,
+                            &site,
+                            depth + 1,
+                            resolving,
+                        );
+                    }
+                    return self.eval_alias_check(val, name, &resolved, scope, depth, resolving);
                 }
                 // An alias of the standard library carries its constraints.
                 if let Some(source) = stdlib_alias_source(name)
@@ -1414,13 +1417,9 @@ impl Evaluator {
         }
         let mut inner = declaring.child();
         for (param, arg) in params.iter().zip(args) {
-            // An argument that is the parameter's own name stands for
-            // itself in the scope it was written in.
-            if matches!(arg, TypeExpr::Named(arg) if arg == param) {
-                continue;
-            }
-            // An argument naming another parameter's name means what it
-            // means where it was written, not the parameter.
+            // An argument naming a parameter means what it means where it
+            // was written, not the parameter: the parameter's own name too,
+            // which an alias of the caller can have.
             let (written, site) = match arg {
                 TypeExpr::Named(n) if params.contains(&n.as_str()) => {
                     match use_scope.type_alias_with_site(n) {

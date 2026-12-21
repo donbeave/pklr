@@ -1,0 +1,6 @@
+import "lib.pkl"
+const local function ok(n: Int): Boolean = n > 100
+typealias T = Int(ok(this))
+typealias U = Int(this > 0)
+class K { v: lib.Box<T> }
+x = new K { v = List(5) }

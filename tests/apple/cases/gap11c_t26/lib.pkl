@@ -1,0 +1,8 @@
+module lib
+const local lim = 10
+const local function ok(n: Int): Boolean = n < lim
+typealias Small = Int(ok(this))
+typealias Box<T> = List<T>(length > 0)
+typealias Two<T, U> = Pair<T, U>
+typealias Wrap<T> = Box<T>
+typealias Cmp<T> = T(ok(this as Int))
