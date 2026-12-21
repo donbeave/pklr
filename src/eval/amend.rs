@@ -657,7 +657,7 @@ impl Evaluator {
         let mut mistyped_overrides = IndexMap::new();
         let mut newly_mistyped = IndexMap::new();
         if let Value::Object(map, source) = &result {
-            let mut member_scope: Option<Scope> = None;
+            let mut member_scopes: Vec<((usize, usize), Scope)> = Vec::new();
             for entry in base_entries.iter() {
                 let Entry::Property(prop) = entry else {
                     continue;
@@ -713,6 +713,10 @@ impl Evaluator {
                 let Some(value) = value else {
                     continue;
                 };
+                // A constraint is evaluated where its type was declared: the
+                // `local` members it reads are the declaring class's, never
+                // ones an instance body or an amendment declares.
+                let (owner, owner_index) = declared_type_owner(base_source, &prop.name);
                 // `map` omits hidden members, while an object's saved scope
                 // keeps their final values. Both are visible to a property
                 // constraint on this instance.
@@ -724,13 +728,16 @@ impl Evaluator {
                                 members.set(name, value.clone());
                             }
                         }
-                        // A `local` member is read by the constraint too.
-                        for entry in source.entries.iter() {
-                            if let Entry::Property(local) = entry
-                                && has_modifier(&local.modifiers, Modifier::Local)
-                                && let Some(value) = object_scope.get(&*local.name)
+                        // The declaring class's `local` members are read by
+                        // the constraint too, as this instance holds them. One
+                        // an instance declares again is not that member.
+                        let declared_locals = local_property_names(&owner.entries);
+                        let instance_locals = local_property_names(&source.entries);
+                        for local in &declared_locals {
+                            if instance_locals.iter().filter(|name| *name == local).count() == 1
+                                && let Some(value) = object_scope.get(&**local)
                             {
-                                members.set(&local.name, value.clone());
+                                members.set(local, value.clone());
                             }
                         }
                     }
@@ -760,11 +767,24 @@ impl Evaluator {
                 let check_scope: &Scope = if let Some(declared) = &declared_scope {
                     declared
                 } else if type_has_constraint(type_ann, &eval_scope) {
-                    member_scope.get_or_insert_with(|| {
-                        let mut members = eval_scope.child();
+                    let key = (
+                        std::ptr::from_ref(owner) as usize,
+                        owner
+                            .entry_scopes
+                            .get(owner_index)
+                            .and_then(Option::as_ref)
+                            .map_or(0, |captured| Arc::as_ptr(captured) as usize),
+                    );
+                    if let Some(position) =
+                        member_scopes.iter().position(|(known, _)| *known == key)
+                    {
+                        &member_scopes[position].1
+                    } else {
+                        let mut members = self.declared_type_scope(owner, owner_index).child();
                         add_members(&mut members);
-                        members
-                    })
+                        member_scopes.push((key, members));
+                        &member_scopes[member_scopes.len() - 1].1
+                    }
                 } else {
                     &eval_scope
                 };
@@ -2503,6 +2523,59 @@ pub(super) fn amended_function(arity: usize, function: Value, body: &Body, scope
         )),
         Arc::new(captured),
     )
+}
+
+/// The object that declares the type of the property `name` of `base_source`,
+/// with the position of the declaring entry in its entries: the class of an
+/// instance, where `base_source` also holds what its amendments added, or
+/// `base_source` itself where no class declares the property.
+fn declared_type_owner<'a>(base_source: &'a ObjectSource, name: &str) -> (&'a ObjectSource, usize) {
+    let declaration = |source: &ObjectSource| {
+        source.entries.iter().position(|entry| {
+            matches!(entry, Entry::Property(prop)
+                if *prop.name == *name
+                    && prop.type_ann.is_some()
+                    && !has_modifier(&prop.modifiers, Modifier::Local))
+        })
+    };
+    let class = match (&base_source.kind, &base_source.prototype) {
+        (ObjectKind::Class, _) => Some(base_source),
+        (_, Some(Value::Object(_, Some(class)))) => Some(&**class),
+        _ => None,
+    };
+    class
+        .and_then(|class| declaration(class).map(|index| (class, index)))
+        .or_else(|| declaration(base_source).map(|index| (base_source, index)))
+        .unwrap_or((base_source, 0))
+}
+
+/// The names of the `local` properties among `entries`.
+fn local_property_names(entries: &[Entry]) -> Vec<Name> {
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Property(prop) if has_modifier(&prop.modifiers, Modifier::Local) => {
+                Some(prop.name.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+impl Evaluator {
+    /// The scope the type of the entry at `index` of `owner` is written in,
+    /// with the module-level names of its module as that module finally holds
+    /// them.
+    fn declared_type_scope(&self, owner: &ObjectSource, index: usize) -> Scope {
+        let mut declaring = match owner.entry_scopes.get(index).and_then(Clone::clone) {
+            Some(captured) => restore_scope(&captured),
+            None => definition_type_scope(owner),
+        };
+        if let Some(namespace) = declaring.type_namespace.clone() {
+            self.layer_evaluated_module_scope(Path::new(&namespace), &mut declaring);
+        }
+        declaring
+    }
 }
 
 /// The scope a class instance's property annotations are resolved in: the

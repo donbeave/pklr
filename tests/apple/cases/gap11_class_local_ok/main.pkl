@@ -1,0 +1,8 @@
+class C {
+  local function ok(s: String): Boolean = s == "a"
+  p: String(ok(this))
+}
+x = new C {
+  local function other(s: String): Boolean = true
+  p = "a"
+}

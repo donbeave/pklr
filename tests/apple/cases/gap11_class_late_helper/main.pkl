@@ -1,0 +1,5 @@
+class C {
+  p: String(ok(this))
+}
+x = new C { p = "a" }
+const local function ok(s: String): Boolean = s == "a"

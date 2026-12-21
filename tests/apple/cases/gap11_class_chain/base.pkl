@@ -1,0 +1,5 @@
+module base
+const local function ok(s: String): Boolean = s == "a"
+class C {
+  p: String(ok(this))
+}

@@ -1,0 +1,3 @@
+module base
+local function ok(s: String): Boolean = s == "a"
+v: String(ok(this)) = "a"
