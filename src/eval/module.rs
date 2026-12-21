@@ -77,27 +77,9 @@ fn names_enclosing_object(name: &str) -> bool {
 }
 
 impl Evaluator {
-    /// The `module` binding's value, which has no source of its own, carrying
-    /// the module's class so `module.getClass()` can name it. A scope that
-    /// does not know its module (a lambda body) keeps the plain value.
-    /// `val` as a type check sees it: the scope's own `module` snapshot, which
-    /// has no source and would pass for a `Map`, becomes a module value. A
-    /// `this` bound to something else (a constraint's receiver) is untouched.
-    pub(super) fn module_for_type_check(&self, val: &Value, scope: &Scope) -> Option<Value> {
-        let Value::Object(props, None) = val else {
-            return None;
-        };
-        match scope.get("module") {
-            Some(Value::Object(module, None)) if Arc::ptr_eq(props, module) => {}
-            _ => return None,
-        }
-        Some(match self.module_with_class(props, scope) {
-            // A scope that does not know its module's file cannot name it.
-            Value::Object(props, None) => Value::Object(props, Some(module_source("module", None))),
-            with_class => with_class,
-        })
-    }
-
+    /// The value of a module whose scope names its file: an instance of the
+    /// module's class. A scope that does not know its module keeps the plain
+    /// value.
     pub(super) fn module_with_class(&self, props: &Arc<ObjectMap>, scope: &Scope) -> Value {
         let Some(namespace) = scope.type_namespace.as_deref() else {
             return Value::Object(Arc::clone(props), None);
@@ -4165,15 +4147,12 @@ const BASE_VALUE: &str = "\0base-value:";
 /// It captures the module's scope as it is, where an amendment of the value
 /// evaluates the module's declarations.
 fn module_snapshot(scope: &Scope, props: &Arc<ObjectMap>) -> Value {
-    let source = match scope.get(MODULE_HIDDEN) {
-        Some(Value::Object(_, Some(source))) => {
-            let mut source = (**source).clone();
-            source.captured = SourceScope::lazy(scope, Vec::new(), Vec::new());
-            Some(Arc::new(source))
-        }
-        _ => None,
+    let Some(Value::Object(_, Some(source))) = scope.get(MODULE_HIDDEN) else {
+        unreachable!("a module's scope holds its source before it is read")
     };
-    Value::Object(Arc::clone(props), source)
+    let mut source = (**source).clone();
+    source.captured = SourceScope::lazy(scope, Vec::new(), Vec::new());
+    Value::Object(Arc::clone(props), Some(Arc::new(source)))
 }
 
 fn module_binding_source(name: &str, namespace: &str) -> Arc<ObjectSource> {

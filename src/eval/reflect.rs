@@ -573,7 +573,6 @@ impl Evaluator {
     pub(super) fn reflect_call(
         &mut self,
         method: &str,
-        arg_exprs: &[Expr],
         args: &[Value],
         scope: &Scope,
         depth: usize,
@@ -603,11 +602,7 @@ impl Evaluator {
             "UnionType" => union_type(arg),
             "StringLiteralType" => string_literal_type(arg),
             "TypeVariable" => type_variable(arg),
-            _ => {
-                let is_module_binding =
-                    matches!(arg_exprs, [Expr::Ident(name)] if name == "module");
-                self.reflect_module(arg, is_module_binding, scope, depth)
-            }
+            _ => self.reflect_module(arg, scope, depth),
         })
     }
 
@@ -807,29 +802,12 @@ impl Evaluator {
         })
     }
 
-    fn reflect_module(
-        &mut self,
-        module: &Value,
-        is_module_binding: bool,
-        scope: &Scope,
-        depth: usize,
-    ) -> Result<Value> {
-        let Value::Object(props, source) = module else {
+    fn reflect_module(&mut self, module: &Value, scope: &Scope, depth: usize) -> Result<Value> {
+        let Value::Object(_, source) = module else {
             return Err(super::stdlib::type_mismatch("Module", module));
         };
-        let with_class;
-        let source = match source {
-            Some(source) => Some(source),
-            None if is_module_binding => {
-                with_class = self.module_with_class(props, scope);
-                match &with_class {
-                    Value::Object(_, source) => source.as_ref(),
-                    _ => None,
-                }
-            }
-            None => None,
-        };
         let identity = source
+            .as_ref()
             .and_then(|source| source.type_identity.as_deref())
             .filter(|identity| module_class_name(identity).is_some());
         let Some(identity) = identity else {

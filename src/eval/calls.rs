@@ -30,7 +30,6 @@ impl Evaluator {
         receiver: &Expr,
         obj: &Value,
         method: &str,
-        arg_exprs: &[Expr],
         args: &[Value],
         scope: &Scope,
         depth: usize,
@@ -42,9 +41,7 @@ impl Evaluator {
             return None;
         }
         if super::reflect::is_module(obj) {
-            return self
-                .reflect_call(method, arg_exprs, args, scope, depth)
-                .map(Box::new);
+            return self.reflect_call(method, args, scope, depth).map(Box::new);
         }
         if source.kind == ObjectKind::Reference
             && let Some(result) = self.reference_method(obj, method, args.len())
@@ -117,7 +114,7 @@ impl Evaluator {
                 }
             }
             if let Some(result) =
-                self.special_receiver_call(obj_expr, &obj, method, args, &evaled_args, scope, depth)
+                self.special_receiver_call(obj_expr, &obj, method, &evaled_args, scope, depth)
             {
                 return *result;
             }
@@ -153,12 +150,6 @@ impl Evaluator {
                 return Ok(obj);
             }
             if method == "getClass" && evaled_args.is_empty() {
-                // The module's value names its class only here, where it is asked.
-                if let (Expr::Ident(name), Value::Object(props, None)) = (obj_expr.as_ref(), &obj)
-                    && name == "module"
-                {
-                    return stdlib::get_class(&self.module_with_class(props, scope));
-                }
                 return stdlib::get_class(&obj);
             }
             return Err(Error::Eval(format!(
@@ -191,7 +182,7 @@ impl Evaluator {
                 }
             }
             if let Some(result) =
-                self.special_receiver_call(obj_expr, &obj, method, args, &evaled_args, scope, depth)
+                self.special_receiver_call(obj_expr, &obj, method, &evaled_args, scope, depth)
             {
                 return *result;
             }
@@ -208,11 +199,6 @@ impl Evaluator {
                 return Ok(result);
             }
             if method == "getClass" && evaled_args.is_empty() {
-                if let (Expr::Ident(name), Value::Object(props, None)) = (obj_expr.as_ref(), &obj)
-                    && name == "module"
-                {
-                    return stdlib::get_class(&self.module_with_class(props, scope));
-                }
                 return stdlib::get_class(&obj);
             }
             return Err(Error::Eval(format!(
