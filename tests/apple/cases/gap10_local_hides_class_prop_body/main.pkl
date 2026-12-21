@@ -1,0 +1,3 @@
+amends "base.pkl"
+local port = 22
+rule { port = 99999 }

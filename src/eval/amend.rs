@@ -379,7 +379,7 @@ impl Evaluator {
                         if !has_modifier(&prop.modifiers, Modifier::Local)
                             && has_modifier(&overlay_prop.modifiers, Modifier::Local) =>
                     {
-                        Some(member_binding(&prop.name))
+                        Some(member_binding(&prop.name, "this"))
                     }
                     _ => None,
                 },
@@ -2228,8 +2228,10 @@ pub(super) fn redeclared_local_bindings<'a>(
 
 /// The binding with which a base's expressions keep reading its public member
 /// `name` where the amending side declares a `local` of that name: the member
-/// of the object, which has the value an amendment gives it.
-pub(super) fn member_binding(name: &Name) -> (Name, LocalBinding) {
+/// of the object, which has the value an amendment gives it. `receiver` names
+/// that object: a module's is `module`, which a constraint, whose `this` is the
+/// value it checks, still reads as the module.
+pub(super) fn member_binding(name: &Name, receiver: &str) -> (Name, LocalBinding) {
     let member = Property {
         annotations: Vec::new(),
         doc: None,
@@ -2237,7 +2239,7 @@ pub(super) fn member_binding(name: &Name) -> (Name, LocalBinding) {
         name: name.clone(),
         type_ann: None,
         value: Some(Expr::Field(
-            Box::new(Expr::Ident("this".into())),
+            Box::new(Expr::Ident(receiver.into())),
             name.to_string(),
         )),
         body: None,

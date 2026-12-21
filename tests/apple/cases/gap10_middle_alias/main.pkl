@@ -1,0 +1,3 @@
+amends "middle.pkl"
+local typealias Small = Int
+v = 9

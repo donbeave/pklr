@@ -30,6 +30,41 @@ struct ModuleMembers<'b> {
 /// What a union property without a selected default fails with.
 const NO_SELECTED_DEFAULT: &str = "has no selected default";
 
+/// What an amending or extending module's assigned values are checked
+/// against (see `Evaluator::plain_override_type_failures`).
+struct OverrideCheck<'a> {
+    /// The key the module is saved under.
+    path: &'a Path,
+    body: &'a Body,
+    /// The effective properties the module inherits.
+    inherited: &'a [Arc<Property>],
+    scope: &'a Scope,
+    /// The public members as every module of the chain left them.
+    public: &'a ObjectMap,
+    /// Where a type is checked when no module of the chain declares it.
+    fallback_scope: &'a Scope,
+    depth: usize,
+}
+
+/// The scopes the types of inherited properties resolve in, by the key of the
+/// module that declared them (see `Evaluator::declaring_type_scope`).
+#[derive(Default)]
+struct DeclaringScopes(HashMap<PathBuf, Option<Scope>>);
+
+/// The failure an error stands for that was raised while a value was checked
+/// against a type, or the error itself when it is not one of the value's.
+/// A constraint that fails to evaluate fails the value, as in pkl, except for
+/// the limitation that is deferred; cancellation, the recursion limit and
+/// every error of evaluation as a whole propagate.
+fn constraint_error_failure(error: Error) -> Result<Option<String>> {
+    match error {
+        Error::Eval(message) if is_deferred_constraint_evaluator_error(&message) => Ok(None),
+        error if !super::failed::is_member_failure(&error) => Err(error),
+        Error::Eval(message) => Ok(Some(message)),
+        error => Err(error),
+    }
+}
+
 impl Evaluator {
     /// The `module` binding's value, which has no source of its own, carrying
     /// the module's class so `module.getClass()` can name it. A scope that
@@ -334,11 +369,8 @@ impl Evaluator {
         }
     }
 
-    /// `scope` with the `local` members of every module `path` amends or
-    /// extends, for checking a value against a type one of them declared, or
-    /// `None` when they declare no `local` member. The nearest base's members
-    /// win. The module's own expressions never see this scope.
-    fn inherited_type_scope(&self, path: &Path, scope: &Scope) -> Option<Scope> {
+    /// The keys of the modules `path` amends or extends, the nearest first.
+    fn inherited_chain(&self, path: &Path) -> Vec<&Path> {
         let mut chain: Vec<&Path> = Vec::new();
         let mut current = path;
         while let Some(base) = self.inherited_bases.get(current) {
@@ -348,6 +380,80 @@ impl Evaluator {
             chain.push(base);
             current = base;
         }
+        chain
+    }
+
+    /// The key of the module, among those `path` amends or extends, that
+    /// declares the property `name` with a type: the type's constraints and
+    /// aliases resolve in its scope.
+    fn declaring_module(&self, path: &Path, name: &str) -> Option<PathBuf> {
+        self.inherited_chain(path)
+            .into_iter()
+            .find(|base| {
+                self.module_scopes
+                    .get(*base)
+                    .is_some_and(|saved| saved.typed_properties.contains(name))
+            })
+            .map(Path::to_path_buf)
+    }
+
+    /// The type the module that declares the inherited property `name` gave it,
+    /// as written there: the copy an amending module inherits has the reads of
+    /// the members that module redeclares `local` bound for evaluation in its
+    /// own scope, which a constraint is not.
+    fn declared_type(&self, path: &Path, name: &str) -> Option<crate::parser::TypeExpr> {
+        let declarer = self.declaring_module(path, name)?;
+        self.module_scopes
+            .get(&declarer)?
+            .late_properties
+            .iter()
+            .find(|prop| &*prop.name == name)?
+            .type_ann
+            .clone()
+    }
+
+    /// The scope the type of the inherited property `name` resolves in, kept
+    /// in `scopes`, or `None` when no module `check.path` amends or extends
+    /// declares it.
+    fn declaring_type_scope<'s>(
+        &mut self,
+        check: &OverrideCheck<'_>,
+        name: &str,
+        scopes: &'s mut DeclaringScopes,
+    ) -> Option<&'s Scope> {
+        let declarer = self.declaring_module(check.path, name)?;
+        if !scopes.0.contains_key(&declarer) {
+            let found = self.declaring_check_scope(&declarer, check.public);
+            scopes.0.insert(declarer.clone(), found);
+        }
+        scopes.0.get(&declarer)?.as_ref()
+    }
+
+    /// The scope the type of a property that the module saved under
+    /// `declarer` declares resolves in: that module's own, with the values
+    /// the amending modules gave its public properties in `public`, as those
+    /// are read where the type is checked. A `local` member of an amending
+    /// module is no member of it, so it is not seen.
+    fn declaring_check_scope(&mut self, declarer: &Path, public: &ObjectMap) -> Option<Scope> {
+        let identity = self.module_type_namespace(declarer);
+        let mut root = self.saved_type_scope(declarer, &identity)?;
+        // Aliases the module inherits resolve where their module declares them.
+        root.alias_module = Some(Arc::new(declarer.to_path_buf()));
+        let mut scope = root.child();
+        for prop in &self.module_scopes.get(declarer)?.late_properties {
+            if let Some(value) = public.get(&*prop.name) {
+                scope.set_name(prop.name.clone(), value.clone());
+            }
+        }
+        Some(scope)
+    }
+
+    /// `scope` with the `local` members of every module `path` amends or
+    /// extends, for checking a value against a type one of them declared, or
+    /// `None` when they declare no `local` member. The nearest base's members
+    /// win. The module's own expressions never see this scope.
+    fn inherited_type_scope(&self, path: &Path, scope: &Scope) -> Option<Scope> {
+        let chain = self.inherited_chain(path);
         if !chain.iter().any(|base| {
             self.module_scopes
                 .get(*base)
@@ -628,7 +734,7 @@ impl Evaluator {
             // The base keeps reading the member of the module, which an
             // amendment of this module gives its value.
             shadowed.push(if base_member && !is_class {
-                member_binding(&name)
+                member_binding(&name, "module")
             } else {
                 (name, LocalBinding::Value(value.clone()))
             });
@@ -1259,25 +1365,22 @@ impl Evaluator {
             // of its `local` members.
             let inherited_type_scope = self.inherited_type_scope(path, &scope);
             let type_scope = inherited_type_scope.as_ref().unwrap_or(&scope);
-            let mut inherited_type_failures = self.inherited_type_failures(
+            let check = OverrideCheck {
+                path,
                 body,
-                &scope,
-                type_scope,
-                &synthesized_inherited_types,
+                inherited: &late_inherited_properties,
+                scope: &scope,
+                public: &all_props,
+                fallback_scope: type_scope,
                 depth,
-            )?;
+            };
+            let mut inherited_type_failures =
+                self.inherited_type_failures(&check, &synthesized_inherited_types)?;
             for (name, message) in deferred_failures {
                 inherited_type_failures.entry(name).or_insert(message);
             }
             if !late_inherited_properties.is_empty() {
-                self.plain_override_type_failures(
-                    body,
-                    &late_inherited_properties,
-                    &scope,
-                    type_scope,
-                    depth,
-                    &mut inherited_type_failures,
-                )?;
+                self.plain_override_type_failures(&check, &mut inherited_type_failures)?;
             }
 
             // Values are evaluated before these late inherited checks. Carry a
@@ -1537,6 +1640,36 @@ impl Evaluator {
         let alias_definers = self.inherited_alias_definers(module, path, &type_aliases);
         let exported_types = self.exported_types(module, path);
         let local_names = module_local_names(module);
+        let own_properties = || {
+            module.body.iter().filter_map(|entry| match entry {
+                Entry::Property(prop)
+                    if !prop.is_method && !has_modifier(&prop.modifiers, Modifier::Local) =>
+                {
+                    Some(prop)
+                }
+                _ => None,
+            })
+        };
+        let typed_properties: HashSet<Name> = own_properties()
+            .filter(|prop| prop.type_ann.is_some())
+            .map(|prop| prop.name.clone())
+            .collect();
+        let mut overridden_properties: HashSet<Name> = self
+            .inherited_bases
+            .get(path)
+            .and_then(|base| self.module_scopes.get(base))
+            .map(|base| base.overridden_properties.clone())
+            .unwrap_or_default();
+        overridden_properties.extend(
+            own_properties()
+                .filter(|prop| prop.value.is_some() || prop.body.is_some())
+                .filter(|prop| {
+                    late_inherited_properties
+                        .iter()
+                        .any(|inherited| inherited.name == prop.name)
+                })
+                .map(|prop| prop.name.clone()),
+        );
         self.layered_scopes.remove(path);
         let namespace = scope.type_namespace.clone();
         self.constraint_homes.retain(|name, home| {
@@ -1563,6 +1696,8 @@ impl Evaluator {
                 locals,
                 module_identities: own_scope.flatten_module_identities(),
                 late_properties: effective_late_properties.into_values().collect(),
+                typed_properties,
+                overridden_properties,
                 annotations: module_annotations.clone(),
             },
         );
@@ -1597,13 +1732,14 @@ impl Evaluator {
     /// error.
     fn inherited_type_failures(
         &mut self,
-        body: &Body,
-        scope: &Scope,
-        inherited_type_scope: &Scope,
+        check: &OverrideCheck<'_>,
         synthesized_inherited_types: &HashSet<&str>,
-        depth: usize,
     ) -> Result<IndexMap<Name, String>> {
+        let &OverrideCheck {
+            body, scope, depth, ..
+        } = check;
         let mut inherited_type_failures = IndexMap::new();
+        let mut declaring_scopes = DeclaringScopes::default();
         for entry in body.iter() {
             if let Entry::Property(prop) = entry
                 && !has_modifier(&prop.modifiers, Modifier::Local)
@@ -1613,9 +1749,16 @@ impl Evaluator {
                 && let Some(value) = scope.get(&prop.name)
             {
                 if synthesized_inherited_types.contains(prop.name.as_ref()) {
-                    let ty = prop.type_ann.as_ref().expect("checked above");
+                    let declared = self.declared_type(check.path, &prop.name);
+                    let ty = declared
+                        .as_ref()
+                        .or(prop.type_ann.as_ref())
+                        .expect("checked above");
+                    let type_scope = self
+                        .declaring_type_scope(check, &prop.name, &mut declaring_scopes)
+                        .unwrap_or(check.fallback_scope);
                     if let Some(message) =
-                        self.constraint_failure(value, ty, &prop.name, inherited_type_scope, depth)?
+                        self.constraint_failure(value, ty, &prop.name, type_scope, depth)?
                     {
                         inherited_type_failures.insert(prop.name.clone(), message);
                     }
@@ -1628,7 +1771,8 @@ impl Evaluator {
     }
 
     /// The failure of `value` against the constraints of `ty`, or `None` when
-    /// it passes, `ty` holds no constraint, or the check cannot run.
+    /// it passes, `ty` holds no constraint, or its type cannot be checked at
+    /// run time.
     fn constraint_failure(
         &mut self,
         value: &Value,
@@ -1648,16 +1792,7 @@ impl Evaluator {
                 Some(name),
                 scope,
             ))),
-            // An explicit Pkl `throw` is observable after the member is
-            // materialized. Keep other evaluator limitations deferred.
-            Err(Error::Eval(message))
-                if type_constraint_has_explicit_throw(ty, scope)
-                    && !is_deferred_constraint_evaluator_error(&message) =>
-            {
-                Ok(Some(message))
-            }
-            Err(Error::Eval(_)) => Ok(None),
-            Err(error) => Err(error),
+            Err(error) => constraint_error_failure(error),
         }
     }
 
@@ -1693,31 +1828,32 @@ impl Evaluator {
     }
 
     /// An amending or extending module assigns plain values to properties the
-    /// base module declared with a type. Check each such value against the
-    /// inherited type; the failure stays attached to the member.
+    /// base module declared with a type, and a module between the two may have
+    /// done so for one that no module above replaced. Check each such value
+    /// against the inherited type, in the scope of the module that declared
+    /// it; the failure stays attached to the member.
     #[inline(never)]
     fn plain_override_type_failures(
         &mut self,
-        body: &Body,
-        inherited: &[Arc<Property>],
-        scope: &Scope,
-        type_scope: &Scope,
-        depth: usize,
+        check: &OverrideCheck<'_>,
         failures: &mut IndexMap<Name, String>,
     ) -> Result<()> {
-        // The inherited type is resolved here, where a child alias of the same
-        // name could shadow the base's: leave a type that names one unchecked.
-        let child_aliases: HashSet<&str> = body
-            .iter()
-            .filter_map(|entry| match entry {
-                Entry::TypeAlias(name, ..) => Some(name.as_str()),
-                _ => None,
-            })
-            .collect();
+        let &OverrideCheck {
+            path,
+            body,
+            inherited,
+            scope,
+            public,
+            fallback_scope,
+            depth,
+        } = check;
+        let mut seen: HashSet<&str> = HashSet::default();
+        let mut assigned: Vec<(&Name, Value)> = Vec::new();
         for entry in body.iter() {
             let Entry::Property(prop) = entry else {
                 continue;
             };
+            seen.insert(&prop.name);
             if prop.type_ann.is_some()
                 || prop.is_method
                 || prop.value.is_none()
@@ -1726,45 +1862,75 @@ impl Evaluator {
             {
                 continue;
             }
-            let Some(ty) = inherited.iter().rev().find_map(|parent| {
-                (parent.name == prop.name && !has_modifier(&parent.modifiers, Modifier::Local))
-                    .then_some(parent.type_ann.as_ref())
-                    .flatten()
+            if let Some(value) = scope.get(&prop.name) {
+                assigned.push((&prop.name, value.clone()));
+            }
+        }
+        let overridden = self
+            .inherited_bases
+            .get(path)
+            .and_then(|base| self.module_scopes.get(base))
+            .map(|base| base.overridden_properties.clone())
+            .unwrap_or_default();
+        for parent in inherited {
+            if overridden.contains(&parent.name)
+                && !seen.contains(&*parent.name)
+                && !has_modifier(&parent.modifiers, Modifier::Local)
+                && let Some(value) = public.get(&*parent.name)
+            {
+                assigned.push((&parent.name, value.clone()));
+            }
+        }
+        let mut declaring_scopes = DeclaringScopes::default();
+        for (name, value) in assigned {
+            let declared = self.declared_type(path, name);
+            let Some(ty) = declared.as_ref().or_else(|| {
+                inherited.iter().rev().find_map(|parent| {
+                    (parent.name == *name && !has_modifier(&parent.modifiers, Modifier::Local))
+                        .then_some(parent.type_ann.as_ref())
+                        .flatten()
+                })
             }) else {
                 continue;
             };
-            if !child_aliases.is_empty()
-                && type_reference_names(ty)
-                    .iter()
-                    .any(|name| child_aliases.contains(&**name))
+            let type_scope = self
+                .declaring_type_scope(check, name, &mut declaring_scopes)
+                .unwrap_or(fallback_scope);
+            if let Some(message) =
+                self.override_type_failure(&value, ty, name, type_scope, depth)?
             {
-                continue;
-            }
-            let Some(value) = scope.get(&prop.name) else {
-                continue;
-            };
-            // A constraint is judged where the base declared it, as for a
-            // body that amends the base's value.
-            if type_has_constraint(ty, type_scope) {
-                if let Some(message) =
-                    self.constraint_failure(value, ty, &prop.name, type_scope, depth)?
-                {
-                    failures.insert(prop.name.clone(), message);
-                }
-                continue;
-            }
-            if !type_is_runtime_checkable(ty, type_scope) {
-                continue;
-            }
-            if matches!(
-                self.eval_type_check(value, ty, type_scope, depth + 1),
-                Ok(false)
-            ) {
-                let message = self.type_mismatch_message(ty, value, Some(&prop.name), type_scope);
-                failures.insert(prop.name.clone(), message);
+                failures.insert(name.clone(), message);
             }
         }
         Ok(())
+    }
+
+    /// The failure of `value`, which a module assigned to the property `name`,
+    /// against the type the property was declared with, checked in `scope`.
+    fn override_type_failure(
+        &mut self,
+        value: &Value,
+        ty: &crate::parser::TypeExpr,
+        name: &Name,
+        scope: &Scope,
+        depth: usize,
+    ) -> Result<Option<String>> {
+        if type_has_constraint(ty, scope) {
+            return self.constraint_failure(value, ty, name, scope, depth);
+        }
+        if !type_is_runtime_checkable(ty, scope) {
+            return Ok(None);
+        }
+        match self.eval_type_check(value, ty, scope, depth + 1) {
+            Ok(true) => Ok(None),
+            Ok(false) => Ok(Some(self.type_mismatch_message(
+                ty,
+                value,
+                Some(name),
+                scope,
+            ))),
+            Err(error) => constraint_error_failure(error),
+        }
     }
 
     /// Add to `inherited_type_failures` every effective property whose

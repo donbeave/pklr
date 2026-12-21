@@ -356,6 +356,12 @@ struct ModuleScopeSnapshot {
     /// this module's expressions evaluated by a module amending it.
     locals: Vec<(Arc<str>, LocalBinding)>,
     late_properties: Vec<Arc<Property>>,
+    /// The non-`local` properties the module declares with a type itself: the
+    /// module whose scope the constraints of that type resolve in.
+    typed_properties: HashSet<Name>,
+    /// The non-`local` properties some module of the chain, this one
+    /// included, assigns a value that a base declared.
+    overridden_properties: HashSet<Name>,
     /// The property annotations the module declares or inherits.
     annotations: Option<Arc<crate::value::ModuleAnnotations>>,
 }

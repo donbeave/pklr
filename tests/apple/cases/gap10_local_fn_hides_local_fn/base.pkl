@@ -1,0 +1,2 @@
+local function ok(n: Int): Boolean = n < 5
+v: Int(ok(this)) = 0

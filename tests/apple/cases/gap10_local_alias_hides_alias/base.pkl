@@ -1,0 +1,4 @@
+open module base
+typealias Small = Int(this < 5)
+typealias T = List<Small>
+v: T

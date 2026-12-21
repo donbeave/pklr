@@ -1,0 +1,1 @@
+v: Int(read("file:///nonexistent/pklr-g10").text.length > 0) = 1

@@ -257,7 +257,7 @@ impl Evaluator {
                                             && !has_modifier(&p.modifiers, Modifier::Local))
                                 })
                             {
-                                shadowed.push(member_binding(&local.name));
+                                shadowed.push(member_binding(&local.name, "this"));
                             }
                         }
                         let child_entries = std::mem::take(&mut src.entries);

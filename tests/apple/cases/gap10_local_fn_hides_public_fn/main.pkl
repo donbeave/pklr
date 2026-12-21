@@ -1,0 +1,3 @@
+amends "base.pkl"
+local function ok(n: Int): Boolean = true
+v = 9

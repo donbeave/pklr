@@ -1,0 +1,2 @@
+function loop(n: Int): Boolean = loop(n + 1)
+v: Int(loop(this)) = 1

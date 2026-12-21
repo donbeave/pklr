@@ -1,0 +1,5 @@
+class Rule {
+  port: Int
+}
+rule: Rule(port <= 1024) = new Rule { port = 80 }
+w = 0

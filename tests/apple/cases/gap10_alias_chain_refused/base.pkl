@@ -1,0 +1,3 @@
+typealias B = Int
+typealias A = B
+v: A = 0

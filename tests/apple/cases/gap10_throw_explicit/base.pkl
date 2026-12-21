@@ -1,0 +1,1 @@
+v: Int(throw("boom")) = 1
