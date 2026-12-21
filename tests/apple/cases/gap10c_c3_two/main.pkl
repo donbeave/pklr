@@ -1,0 +1,4 @@
+import "a.pkl"
+import "b.pkl"
+x = a.n
+y = b.n

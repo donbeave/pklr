@@ -1,0 +1,3 @@
+amends "base.pkl"
+lim = 50
+v = 20

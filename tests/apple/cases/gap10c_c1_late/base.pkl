@@ -1,0 +1,3 @@
+limit = 1000
+local max = limit
+n: Int(this <= max) = 5

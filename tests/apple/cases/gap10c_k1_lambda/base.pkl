@@ -1,0 +1,4 @@
+limit = 1000
+cap = () -> limit
+local max = cap.apply()
+n: Int(this <= max) = 5

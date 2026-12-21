@@ -1,0 +1,3 @@
+env: "dev"|"prod" = "dev"
+local maxReplicas = if (env == "prod") 3 else 100
+replicas: Int(this <= maxReplicas) = 1

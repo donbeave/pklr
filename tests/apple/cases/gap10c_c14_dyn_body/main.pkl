@@ -1,0 +1,3 @@
+amends "base.pkl"
+env = "prod"
+s { n = 50 }

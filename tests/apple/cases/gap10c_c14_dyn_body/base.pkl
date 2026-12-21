@@ -1,0 +1,3 @@
+env = "dev"
+local max = if (env == "prod") 3 else 100
+s: Dynamic(this.n <= max) = new { n = 1 }

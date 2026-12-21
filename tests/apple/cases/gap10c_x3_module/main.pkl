@@ -1,0 +1,3 @@
+amends "base.pkl"
+limit = 10
+n = 500
