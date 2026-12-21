@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: ["main"]
+    # ruxel/* are this fork's branches: the conformance gate runs on each push.
+    branches: ["main", "ruxel/**"]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -118,8 +119,28 @@ jobs:
         env:
           JACTIONLINT_ONLINE: 1
           GITHUB_TOKEN: ${{ github.token }}
+  # Apple's language snippet tests (apple/pkl at the tag of the pkl that
+  # mise.toml pins), evaluated by that pkl and by pklr. pkl gives the expected
+  # result on the runner; pklr never does. Fails when a file that passed in
+  # scripts/conformance-baseline.json no longer passes, for any reason.
+  conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: pkl
+      - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
+        with:
+          cache-generation: conformance-v1
+      - run: scripts/conformance.py --gate scripts/conformance-baseline.json --timeout 60 -v
   final:
-    needs: [test, windows, msrv, semver, lint]
+    needs: [test, windows, msrv, semver, lint, conformance]
     runs-on: ubuntu-latest
     timeout-minutes: 1
     permissions: {}
@@ -129,7 +150,7 @@ jobs:
     steps:
       - name: Check CI job results
         run: |
-          results=("${{ needs.test.result }}" "${{ needs.windows.result }}" "${{ needs.msrv.result }}" "${{ needs.semver.result }}" "${{ needs.lint.result }}")
+          results=("${{ needs.test.result }}" "${{ needs.windows.result }}" "${{ needs.msrv.result }}" "${{ needs.semver.result }}" "${{ needs.lint.result }}" "${{ needs.conformance.result }}")
           for r in "${results[@]}"; do
             if [ "$r" != "success" ]; then
               echo "CI job failed or was skipped"

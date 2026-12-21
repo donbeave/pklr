@@ -31,6 +31,13 @@ Usage:
   scripts/conformance.py -v              # also list every non-matching file
   scripts/conformance.py basic/ lambdas  # only files whose path contains these
   scripts/conformance.py --save base.json; ...; scripts/conformance.py --compare base.json
+  scripts/conformance.py --gate scripts/conformance-baseline.json   # what CI runs
+
+--gate fails when a file that passed in the baseline does not pass now, for
+any reason: a different result, a skip or a missing file. It refuses a
+baseline written for another pkl version or another apple/pkl commit. A
+change may raise the baseline, never lower it; raising it is a commit of its
+own: `scripts/conformance.py --save scripts/conformance-baseline.json`.
 """
 
 import argparse
@@ -45,6 +52,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "target" / "conformance"
 SNIPPETS = "pkl-core/src/test/files/LanguageSnippetTests/input"
+# A pass: pklr gives pkl's JSON or text, or refuses what pkl refuses.
+GOOD = {"match", "expected-err", "text-match", "text-expected-err"}
 
 
 def pkl_version():
@@ -67,6 +76,37 @@ def checkout(version, repo):
             check=True,
         )
     return dest
+
+
+def corpus_commit(repo):
+    """The apple/pkl commit the snippet tests come from, or None outside git."""
+    p = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
+                       capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def read_results(path):
+    """Per-file results saved with --save, and the pkl version and apple/pkl
+    commit they were made with (None for a file saved before they were kept)."""
+    data = json.loads(Path(path).read_text())
+    if "results" in data:
+        return data["results"], data.get("pkl"), data.get("apple_pkl")
+    return data, None, None
+
+
+def gate(base, now, details, base_name):
+    """Fail closed: every file that passed in the baseline must pass now."""
+    broke = sorted(f for f, s in base.items() if s in GOOD and now.get(f) not in GOOD)
+    fixed = sorted(f for f, s in now.items() if s in GOOD and base.get(f) not in GOOD)
+    for f in fixed:
+        print(f"fixed   {f}  (was {base.get(f, 'not in the baseline')})")
+    for f in broke:
+        print(f"BROKE   {f}  (was {base[f]}, now {now.get(f, 'not run')}: {details.get(f, '')})")
+    print(f"gate: {len(broke)} broken, {len(fixed)} fixed vs {base_name}")
+    if fixed and not broke:
+        print(f"raise the baseline in a commit of its own: --save {base_name}")
+    if broke:
+        sys.exit(1)
 
 
 def build():
@@ -249,15 +289,24 @@ def main():
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count())
     ap.add_argument("--save", help="write per-file results to this JSON file")
     ap.add_argument("--compare", help="report changes against results saved with --save")
+    ap.add_argument("--gate", help="fail when a file that passed in this baseline does not pass")
     args = ap.parse_args()
+    if args.gate and (args.filters or args.compare):
+        sys.exit("--gate runs every snippet test against one baseline: no filters, no --compare")
 
     # Read the baseline first: --save may point at the same file.
-    base = json.loads(Path(args.compare).read_text()) if args.compare else None
+    base = read_results(args.compare)[0] if args.compare else None
+    gate_base = read_results(args.gate) if args.gate else None
 
     version = pkl_version()
-    inputs = checkout(version, args.repo) / SNIPPETS
+    repo = checkout(version, args.repo)
+    commit = corpus_commit(repo)
+    inputs = repo / SNIPPETS
     if not inputs.is_dir():
         sys.exit(f"no snippet tests at {inputs}")
+    if gate_base is not None and (gate_base[1], gate_base[2]) != (version, commit):
+        sys.exit(f"{args.gate} is for pkl {gate_base[1]} at apple/pkl {gate_base[2]}, this run "
+                 f"is pkl {version} at {commit}: write a new baseline in a commit of its own")
     exes = build()
     files = sorted(str(p.relative_to(inputs)) for p in inputs.rglob("*.pkl"))
     if args.filters:
@@ -276,8 +325,7 @@ def main():
     text_total = sum(counts.get(s, 0) for s in text_order)
     if args.verbose:
         for f, (status, detail) in results.items():
-            if status not in ("match", "expected-err", "text-match", "text-expected-err",
-                              "skipped"):
+            if status not in GOOD | {"skipped"}:
                 print(f"{status:12} {f}  {detail}")
         print()
     order = ["match", "mismatch", "error", "timeout", "crash", "expected-err", "missed-err",
@@ -294,9 +342,14 @@ def main():
     print(f"text passing: {text_passing}/{text_total}")
 
     if args.save:
-        Path(args.save).write_text(json.dumps({f: s for f, (s, _) in results.items()}, indent=1))
+        saved = {"pkl": version, "apple_pkl": commit,
+                 "results": {f: s for f, (s, _) in results.items()}}
+        Path(args.save).write_text(json.dumps(saved, indent=1) + "\n")
+    if gate_base is not None:
+        gate(gate_base[0], {f: s for f, (s, _) in results.items()},
+             {f: d for f, (_, d) in results.items()}, args.gate)
     if base is not None:
-        good = {"match", "expected-err", "text-match", "text-expected-err"}
+        good = GOOD
         # Only files with a usable result in both runs say anything about
         # pklr: a skip (e.g. pkl timing out) or a file missing from one run
         # is reported separately instead of as fixed or broken.

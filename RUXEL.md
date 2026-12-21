@@ -87,6 +87,28 @@ name, and `module_with_class`/`module_binding_source`, which kept a module's
 class only on its `module` binding. `with_type_locals`/`shadow_type_reads` stay: they carry a module's late
 locals into a constraint, now also into the text of a constrained base type.
 
+## Conformance gate
+
+CI job `conformance` (`.github/workflows/ci.yml`) runs Apple's language snippet
+tests (`pkl-core/src/test/files/LanguageSnippetTests/input` of apple/pkl) with
+`scripts/conformance.py --gate scripts/conformance-baseline.json`.
+
+- The corpus is apple/pkl at the tag of the pkl that `mise.toml` pins (0.33.1,
+  commit 98b6f96b697292a9aadfb7632e1892efa838a12b). It is fetched on each run
+  and not kept in this repository. The gate refuses a corpus at another commit
+  or a pkl of another version than the baseline names.
+- Licence: apple/pkl is Apache-2.0 (`LICENSE.txt`, `NOTICE.txt`). The licence
+  allows running the files in CI. It also allows keeping a copy, if the copy
+  carries LICENSE and NOTICE and marks changed files. A copy is not needed, so
+  none is kept.
+- The expected result of each file is what Apple pkl gives on the same runner.
+  pklr never supplies an expected result.
+- A file passes when pklr renders pkl's JSON (or text), or refuses what pkl
+  refuses. The gate fails when a file that passed in the baseline does not pass
+  now, for any reason: another result, a skip or a missing file.
+- A fix may raise the count, never lower it. Raising the baseline
+  (`--save scripts/conformance-baseline.json`) is a commit of its own.
+
 ## Known faults that are not fixed here
 
 Each has a case directory under `tests/apple/cases/` named in `OPEN` of
