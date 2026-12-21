@@ -1,0 +1,3 @@
+lim = 10
+function ok(v) = v < lim
+x: Int(ok(this)) = 5

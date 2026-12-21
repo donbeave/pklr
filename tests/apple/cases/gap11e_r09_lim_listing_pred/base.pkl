@@ -1,0 +1,2 @@
+lim = 10
+xs: Listing<Int>(every((v) -> v < lim)) = new { 5 }

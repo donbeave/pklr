@@ -1,0 +1,4 @@
+open class A { lim = 10; x: Int(this < lim) = 5 }
+class B extends A { lim = 3 }
+b = new B {}
+a = new A { lim = 3 }

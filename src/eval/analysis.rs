@@ -2728,6 +2728,31 @@ pub(super) fn type_reference_names(ty: &crate::parser::TypeExpr) -> HashSet<Name
     refs
 }
 
+/// Adds to `refs` the members of the enclosing module that the constraints of
+/// `ty` read through `module` (`this < module.lim`), which
+/// [`type_reference_names`] reports only as the name `module`.
+pub(super) fn type_module_member_reads(ty: &crate::parser::TypeExpr, refs: &mut HashSet<Name>) {
+    use crate::parser::TypeExpr;
+    match ty {
+        TypeExpr::Named(_) => {}
+        TypeExpr::Nullable(inner) => type_module_member_reads(inner, refs),
+        TypeExpr::Union(types) => {
+            for ty in types {
+                type_module_member_reads(ty, refs);
+            }
+        }
+        TypeExpr::Generic(_, params) => {
+            for param in params {
+                type_module_member_reads(param, refs);
+            }
+        }
+        TypeExpr::Constrained(_, constraint, _) => {
+            // `this` in a constraint is the checked value, not the module.
+            collect_sibling_field_refs_expr(constraint, refs, false);
+        }
+    }
+}
+
 fn collect_type_names(ty: &crate::parser::TypeExpr, refs: &mut HashSet<Name>) {
     refs.extend(type_reference_names(ty));
 }

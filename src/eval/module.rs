@@ -1973,13 +1973,16 @@ impl Evaluator {
                 _ => None,
             })
             .collect();
+        let members: HashMap<&str, &Property> = inherited
+            .iter()
+            .map(|parent| (&*parent.name, &**parent))
+            .collect();
         for parent in inherited {
             if (overridden.contains(&parent.name)
-                || parent.type_ann.as_ref().is_some_and(|ty| {
-                    type_reference_names(ty)
-                        .iter()
-                        .any(|name| redeclared.contains(&**name))
-                }))
+                || parent
+                    .type_ann
+                    .as_ref()
+                    .is_some_and(|ty| constraint_reads_redeclared(ty, &members, &redeclared)))
                 && !seen.contains(&*parent.name)
                 && !has_modifier(&parent.modifiers, Modifier::Local)
                 && let Some(value) = public.get(&*parent.name)
@@ -3480,6 +3483,45 @@ impl Evaluator {
 
 /// The name a local import binds when it has no `as` alias: the stem of the
 /// file it resolves to.
+/// Whether the constraints of `ty` read, directly or through the members of
+/// `members` they call or name (a method, a `local`, another property), a
+/// member the module `redeclared`. A read through the module itself (`module`,
+/// `this`, a computed key) can reach any of them.
+fn constraint_reads_redeclared(
+    ty: &crate::parser::TypeExpr,
+    members: &HashMap<&str, &Property>,
+    redeclared: &HashSet<&str>,
+) -> bool {
+    let mut pending: Vec<Name> = Vec::new();
+    let mut seen: HashSet<Name> = HashSet::default();
+    let mut reads = type_reference_names(ty);
+    type_module_member_reads(ty, &mut reads);
+    pending.extend(reads);
+    while let Some(name) = pending.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        if redeclared.contains(&*name) {
+            return true;
+        }
+        if matches!(&*name, "module" | "this" | "outer") || &*name == DYNAMIC_SIBLING_REF {
+            if redeclared.is_empty() {
+                continue;
+            }
+            return true;
+        }
+        if let Some(member) = members.get(&*name) {
+            pending.extend(property_reference_names(member));
+            let mut reads = HashSet::default();
+            if let Some(ty) = &member.type_ann {
+                type_module_member_reads(ty, &mut reads);
+            }
+            pending.extend(reads);
+        }
+    }
+    false
+}
+
 fn default_import_alias(import_path: &Path) -> String {
     import_path
         .file_stem()

@@ -1,0 +1,2 @@
+lim = 10
+x: Int(this < module.lim) = 5

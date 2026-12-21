@@ -1,0 +1,3 @@
+class P { n: Int = 5 }
+lim = 10
+p: P(n < lim) = new {}

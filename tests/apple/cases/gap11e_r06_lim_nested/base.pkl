@@ -1,0 +1,2 @@
+cfg { lim = 10 }
+x: Int(this < cfg.lim) = 5

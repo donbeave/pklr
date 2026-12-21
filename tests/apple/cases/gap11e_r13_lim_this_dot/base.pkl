@@ -1,0 +1,3 @@
+lim = 10
+x: Int(this < module.lim) = 5
+y: Listing<Int>(every((v) -> v < module.lim)) = new { 5 }

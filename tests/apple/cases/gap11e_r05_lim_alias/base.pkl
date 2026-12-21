@@ -1,0 +1,3 @@
+lim = 10
+typealias Small = Int(this < lim)
+x: Small = 5

@@ -1,0 +1,3 @@
+open module base
+lim = 10
+x: Int(this < lim) = 5
