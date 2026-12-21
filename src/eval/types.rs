@@ -2023,7 +2023,7 @@ fn members<'a>(
 }
 
 /// Whether `name` is a method of the object `src` describes.
-fn is_method(src: &ObjectSource, name: &str) -> bool {
+pub(super) fn is_method(src: &ObjectSource, name: &str) -> bool {
     src.entries.iter().any(
         |entry| matches!(entry, Entry::Property(prop) if prop.is_method && &*prop.name == name),
     )

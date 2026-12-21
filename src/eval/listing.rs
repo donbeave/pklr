@@ -106,12 +106,12 @@ impl Evaluator {
                         scope.open_generator(&mut iter_scope, variables);
                         let value_binding = format!("\0listing_generator_value:{depth}");
                         iter_scope.set(&value_binding, item.clone());
-                        iter_scope.set(&generator.val_var, item);
+                        iter_scope.set_value(&generator.val_var, item);
                         iter_locals.push((generator.val_var.clone(), Expr::Ident(value_binding)));
                         if let Some(key_var) = &generator.key_var {
                             let key_binding = format!("\0listing_generator_key:{depth}");
                             iter_scope.set(&key_binding, key.clone());
-                            iter_scope.set(key_var, key);
+                            iter_scope.set_value(key_var, key);
                             iter_locals.push((key_var.clone(), Expr::Ident(key_binding)));
                         }
                         self.eval_listing_member(
@@ -417,9 +417,9 @@ impl Evaluator {
                         .collect::<Vec<_>>();
                     for (key, value) in collection_to_items(collection)? {
                         let mut iter_scope = listing_scope.child();
-                        iter_scope.set(&generator.val_var, value.clone());
+                        iter_scope.set_value(&generator.val_var, value.clone());
                         if let Some(key_var) = &generator.key_var {
-                            iter_scope.set(key_var, key.clone());
+                            iter_scope.set_value(key_var, key.clone());
                         }
                         let variables = std::iter::once((generator.val_var.as_str(), value))
                             .chain(generator.key_var.as_deref().map(|name| (name, key)));

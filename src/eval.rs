@@ -320,6 +320,9 @@ pub struct Evaluator {
     /// The declarations of parsed modules, by the address of the module's
     /// body, which the weak reference confirms is still that module's.
     parsed_declarations: HashMap<usize, ParsedDeclarations>,
+    /// The bodies of the methods of the parsed modules, by address: the
+    /// lambda a method evaluates to is marked as one (see `METHOD_LAMBDA`).
+    method_bodies: HashMap<usize, std::sync::Weak<Expr>>,
     /// The classes `pkl:reflect` is mirroring, so a class that reaches itself
     /// through a member's type is not mirrored again.
     reflecting_classes: Vec<String>,

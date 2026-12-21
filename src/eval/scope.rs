@@ -18,6 +18,17 @@ pub(super) const THIS_FAILURES: &str = "\0pklr:this-failures";
 /// the failed members of the object it names.
 pub(super) const ALIAS_FAILURES: &str = "\0pklr:alias-failures";
 
+/// The methods value bindings hide from a read but not from a call: an object
+/// mapping the name of each parameter, `let` or `for` variable that is named
+/// like a method, or holds a function, to the pair of the value it binds and
+/// the method a call `name(..)` reaches there, or null for none. Pkl looks a
+/// call up among methods only, so `f(1)` never calls a value named `f`.
+pub(super) const HIDDEN_METHODS: &str = "\0pklr:hidden-methods";
+
+/// Bound in what a lambda captures when it is a method (`function f(..)`),
+/// which a call `f(..)` reaches; a property holding a lambda is no method.
+pub(super) const METHOD_LAMBDA: &str = "\0pklr:method";
+
 /// Bound in the scope of a type constraint to the value being checked, which
 /// is its `this` and is complete.
 pub(super) const CONSTRAINED_VALUE: &str = "\0pklr:constrained-value";
@@ -989,19 +1000,109 @@ impl Scope {
             .or_else(|| self.parent.as_ref().and_then(|p| p.get(name)))
     }
 
-    /// `sibling`, if the nearest level that binds `name` binds `sibling` too:
-    /// a binding made together with `name`, which a nearer binding of `name`
-    /// made on its own does not carry.
-    pub(super) fn get_beside(&self, name: &str, sibling: &str) -> Option<&Value> {
-        if self.poisoned.contains_key(name) {
+    /// What a call `name(..)` reaches, when the nearest binding of `name` is
+    /// a value (see [`HIDDEN_METHODS`]): `Some(None)` when no method has that
+    /// name. `None` when the nearest binding is no value binding.
+    pub(super) fn hidden_method(&self, name: &str) -> Option<Option<Value>> {
+        let bound = self.get(name)?;
+        let Some(Value::Object(hidden, _)) = self.get(HIDDEN_METHODS) else {
+            return None;
+        };
+        let Some(Value::List(pair)) = hidden.get(name) else {
+            return None;
+        };
+        // A nearer binding of the name that is no value binding replaced it.
+        if !same_binding(&pair[0], bound) {
             return None;
         }
-        if self.vars.contains_key(name) {
-            return self.vars.get(sibling);
+        Some((!matches!(pair[1], Value::Null)).then(|| pair[1].clone()))
+    }
+
+    /// The method a call `name(..)` reaches from this scope: the one a value
+    /// binding of the name hides, else the nearest method of that name. A
+    /// property of the name, even one holding a lambda, hides no method.
+    pub(super) fn callable(&self, name: &str) -> Option<Value> {
+        if let Some(method) = self.hidden_method(name) {
+            return method;
         }
-        self.parent
-            .as_ref()
-            .and_then(|p| p.get_beside(name, sibling))
+        let mut level = Some(self);
+        while let Some(scope) = level {
+            if scope.poisoned.contains_key(name) {
+                return None;
+            }
+            if let Some(value) = scope.vars.get(name)
+                && is_method_value(value)
+            {
+                return Some(value.clone());
+            }
+            level = scope.parent.as_deref();
+        }
+        None
+    }
+
+    /// Record in `captured`, what a lambda captures from this scope, the
+    /// method each captured property holding a lambda hides from a call.
+    pub(super) fn capture_hidden_methods(&self, captured: &mut ScopeMap) {
+        let shadowing = captured
+            .iter()
+            .filter(|(name, value)| {
+                !name.starts_with('\0')
+                    && matches!(value, Value::Lambda(..))
+                    && !is_method_value(value)
+            })
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect::<Vec<_>>();
+        let mut hidden = match captured.get(HIDDEN_METHODS) {
+            Some(Value::Object(hidden, _)) => (**hidden).clone(),
+            _ => ObjectMap::default(),
+        };
+        let before = hidden.len();
+        for (name, value) in shadowing {
+            if hidden.contains_key(&*name) {
+                continue;
+            }
+            if let Some(method) = self.callable(&name) {
+                hidden.insert(name, Value::List(ListValue::new(ListKind::List, vec![value, method])));
+            }
+        }
+        if hidden.len() != before {
+            captured.insert(name_of(HIDDEN_METHODS), Value::Object(Arc::new(hidden), None));
+        }
+    }
+
+    /// Bind a parameter or `let` variable, which hides no method from a call.
+    pub(super) fn declare_value(&mut self, name: &str, value: Value) {
+        let reach = self.callable(name);
+        self.declare_value_reaching(name, value, reach);
+    }
+
+    /// Bind a `for` variable, which hides no method from a call.
+    pub(super) fn set_value(&mut self, name: &str, value: Value) {
+        let reach = self.callable(name);
+        self.record_hidden_method(name, &value, reach);
+        self.set(name, value);
+    }
+
+    /// Bind a parameter whose name a call resolves to `reach`.
+    pub(super) fn declare_value_reaching(&mut self, name: &str, value: Value, reach: Option<Value>) {
+        self.record_hidden_method(name, &value, reach);
+        self.declare(name, value);
+    }
+
+    fn record_hidden_method(&mut self, name: &str, value: &Value, reach: Option<Value>) {
+        // A binding that is no function and hides none changes no call.
+        if reach.is_none() && !matches!(value, Value::Lambda(..)) {
+            if self.hidden_method(name).is_none() {
+                return;
+            }
+        }
+        let mut hidden = match self.get(HIDDEN_METHODS) {
+            Some(Value::Object(hidden, _)) => (**hidden).clone(),
+            _ => ObjectMap::default(),
+        };
+        let pair = vec![value.clone(), reach.unwrap_or(Value::Null)];
+        hidden.insert(name_of(name), Value::List(ListValue::new(ListKind::List, pair)));
+        self.set(HIDDEN_METHODS, Value::Object(Arc::new(hidden), None));
     }
 
     /// The poisoned names of this scope and its parents that no nearer
@@ -1978,4 +2079,24 @@ mod source_scope_tests {
         assert_eq!(int(&captured, "a"), Some(1));
         assert_eq!(int(&captured, "b"), Some(2));
     }
+}
+
+/// Whether `a` and `b` are the same binding: the same function or object, or
+/// an equal plain value.
+fn same_binding(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Lambda(_, a_body, a_captured), Value::Lambda(_, b_body, b_captured)) => {
+            Arc::ptr_eq(a_body, b_body) && Arc::ptr_eq(a_captured, b_captured)
+        }
+        (Value::Object(a, _), Value::Object(b, _)) => Arc::ptr_eq(a, b),
+        (Value::Lambda(..) | Value::Object(..), _) | (_, Value::Lambda(..) | Value::Object(..)) => {
+            false
+        }
+        _ => a == b,
+    }
+}
+
+/// Whether `value` is a method, which a call reaches, rather than a lambda.
+pub(super) fn is_method_value(value: &Value) -> bool {
+    matches!(value, Value::Lambda(_, _, captured) if captured.contains_key(METHOD_LAMBDA))
 }

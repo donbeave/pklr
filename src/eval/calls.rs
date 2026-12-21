@@ -321,10 +321,16 @@ impl Evaluator {
         }
 
         // Evaluate the function expression
-        let func_val = self.eval_expr(func_expr, scope, depth + 1)?;
-        // A call names a function, never a value: a lambda a parameter of the
-        // same name holds is not called by `f(..)`, the function is.
-        let func_val = self_under_param(func_expr, scope).unwrap_or(func_val);
+        // A call names a method, never a value: a parameter, `let` or `for`
+        // variable of the same name is not called by `f(..)`, the method is.
+        let func_val = match func_expr {
+            Expr::Ident(name) => match scope.hidden_method(name) {
+                Some(Some(method)) => method,
+                Some(None) => return Err(Error::Eval(format!("Cannot find method `{name}`."))),
+                None => self.eval_expr(func_expr, scope, depth + 1)?,
+            },
+            _ => self.eval_expr(func_expr, scope, depth + 1)?,
+        };
 
         // Lambda call
         if let Value::Lambda(params, body, captured) = func_val {
@@ -360,7 +366,7 @@ impl Evaluator {
                 return Err(Error::Eval(message.to_string()));
             }
             for (param, arg) in params.iter().zip(evaled_args) {
-                call_scope.declare(param, arg);
+                call_scope.declare_value(param, arg);
             }
             return self.eval_expr(&body, &call_scope, depth + 1);
         }
@@ -426,7 +432,7 @@ impl Evaluator {
         evaled_args: &[Value],
         depth: usize,
     ) -> Result<Option<Value>> {
-        if let Value::Object(map, _) = obj
+        if let Value::Object(map, source) = obj
             && let Some(Value::Lambda(params, body, captured)) = map.get(method)
         {
             if params.len() != evaled_args.len() {
@@ -440,6 +446,20 @@ impl Evaluator {
                 return Err(Error::Eval(message.to_string()));
             }
             let mut call_scope = Scope::for_call(captured);
+            // What a call of a parameter's name reaches: a method of the object,
+            // else one in the method's lexical scope. A property of the object
+            // is no method.
+            let reaches = params
+                .iter()
+                .map(|param| match map.get(param.as_str()) {
+                    Some(method @ Value::Lambda(..))
+                        if source.as_deref().is_some_and(|src| super::types::is_method(src, param)) =>
+                    {
+                        Some(method.clone())
+                    }
+                    _ => call_scope.callable(param),
+                })
+                .collect::<Vec<_>>();
             // Layer in all instance properties, including lambdas, so local
             // functions called by this method see overrides.
             for (k, v) in map.iter() {
@@ -465,15 +485,8 @@ impl Evaluator {
                     call_scope.set(simple, definition);
                 }
             }
-            for (i, param) in params.iter().enumerate() {
-                if let Some(arg) = evaled_args.get(i) {
-                    // A parameter named like a method of the object hides it
-                    // for a read of the name, not for a call of it.
-                    if let Some(method @ Value::Lambda(..)) = map.get(param.as_str()) {
-                        call_scope.set(self_under_param_key(param), method.clone());
-                    }
-                    call_scope.declare(param, arg.clone());
-                }
+            for ((param, arg), reach) in params.iter().zip(evaled_args).zip(reaches) {
+                call_scope.declare_value_reaching(param, arg.clone(), reach);
             }
             return Ok(Some(self.eval_expr(body, &call_scope, depth + 1)?));
         }
@@ -949,7 +962,7 @@ impl Evaluator {
                 }
                 let mut call_scope = Scope::for_call(captured);
                 for (param, arg) in params.iter().zip(args.iter()) {
-                    call_scope.declare(param, arg.clone());
+                    call_scope.declare_value(param, arg.clone());
                 }
                 Ok(Some(self.eval_expr(body, &call_scope, depth + 1)?))
             }
@@ -1007,7 +1020,7 @@ impl Evaluator {
             }
         }
         for (param, arg) in params.iter().zip(args) {
-            call_scope.declare(param, arg.clone());
+            call_scope.declare_value(param, arg.clone());
         }
         self.eval_expr(body, &call_scope, depth + 1)
     }
@@ -1131,7 +1144,7 @@ impl Evaluator {
             call_scope.set("this", this.clone());
         }
         for (param, arg) in params.iter().zip(args) {
-            call_scope.declare(param, arg.clone());
+            call_scope.declare_value(param, arg.clone());
         }
         self.eval_expr(body, &call_scope, depth + 1)
     }
@@ -1185,7 +1198,7 @@ impl Evaluator {
             }
             let mut scope = Scope::for_call(captured);
             for (param, arg) in params.iter().zip(args.iter()) {
-                scope.declare(param, arg.clone());
+                scope.declare_value(param, arg.clone());
             }
             self.eval_expr(body, &scope, depth + 1)
         } else {
@@ -1649,24 +1662,7 @@ fn bind_self(
     captured: &Arc<ScopeMap>,
 ) {
     let itself = Value::Lambda(Arc::clone(params), Arc::clone(body), Arc::clone(captured));
-    if params.iter().any(|param| param == name) {
-        call_scope.set(self_under_param_key(name), itself.clone());
-    }
     call_scope.set(name, itself);
-}
-
-fn self_under_param_key(name: &str) -> String {
-    format!("\0pklr:self-under-param:{name}")
-}
-
-/// The function a call of `func_expr` names, which a parameter of the same name
-/// hides from a read of it (see [`bind_self`]).
-#[inline(never)]
-fn self_under_param(func_expr: &Expr, scope: &Scope) -> Option<Value> {
-    let Expr::Ident(name) = func_expr else {
-        return None;
-    };
-    scope.get_beside(name, &self_under_param_key(name)).cloned()
 }
 
 /// A module's function runs on the module that calls it, which may extend the

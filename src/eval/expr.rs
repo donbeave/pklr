@@ -85,6 +85,10 @@ impl Evaluator {
                     )
                 }),
             Expr::Lambda(params, body) => {
+                let is_method = self
+                    .method_bodies
+                    .get(&(Arc::as_ptr(body) as usize))
+                    .is_some_and(|method| std::ptr::eq(method.as_ptr(), Arc::as_ptr(body)) && method.strong_count() > 0);
                 // The body is shared with the AST unless one of the rewrites
                 // below applies to it.
                 let mut body = Arc::clone(body);
@@ -132,7 +136,7 @@ impl Evaluator {
                         names
                             .iter()
                             .map(|name| &**name)
-                            .chain(["this", "module", "super", SUPER_MODULE_NAME])
+                            .chain(["this", "module", "super", SUPER_MODULE_NAME, HIDDEN_METHODS])
                             .chain(
                                 captures_output_text_context.then_some(MODULE_OUTPUT_TEXT_CONTEXT),
                             ),
@@ -197,6 +201,13 @@ impl Evaluator {
                 }
                 if !by_alias.is_empty() {
                     captured.insert(nm(ALIAS_FAILURES), Value::Object(Arc::new(by_alias), None));
+                }
+                scope.capture_hidden_methods(&mut captured);
+                // Only a method's own lambda is one, not a lambda in its body.
+                if is_method {
+                    captured.insert(nm(METHOD_LAMBDA), Value::Bool(true));
+                } else {
+                    captured.shift_remove(METHOD_LAMBDA);
                 }
                 let captured = Arc::new(captured);
                 self.register_lambda_guard(&captured);
@@ -865,7 +876,7 @@ impl Evaluator {
                     let mut child = scope.child();
                     match self.eval_expr(local, scope, depth + 1) {
                         Ok(val) => {
-                            child.declare(name, val);
+                            child.declare_value(name, val);
                             if is_this_expr(local, scope) {
                                 child.mark_this_alias(name.as_str());
                             }
@@ -888,7 +899,7 @@ impl Evaluator {
                     return self.eval_expr(body_expr, scope, depth + 1);
                 }
                 let mut child = scope.child();
-                child.declare(name, val);
+                child.declare_value(name, val);
                 self.eval_expr(body_expr, &child, depth + 1)
             }
             Expr::Binop(op, left, right) => self.eval_binop(*op, left, right, scope, depth),

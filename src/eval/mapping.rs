@@ -1716,7 +1716,7 @@ impl Evaluator {
                     )?;
                     for (k, v) in collection_to_items(collection)? {
                         let mut iter_scope = entry_scope.child();
-                        iter_scope.set(&fgen.val_var, v.clone());
+                        iter_scope.set_value(&fgen.val_var, v.clone());
                         if let Some(kv) = &fgen.key_var {
                             iter_scope.set(kv, k.clone());
                         }

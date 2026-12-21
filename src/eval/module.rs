@@ -123,6 +123,10 @@ impl Evaluator {
         name: &str,
     ) -> Result<Module> {
         let (module, declarations) = parser::parse_named_declarations(tokens, source, name)?;
+        if self.method_bodies.len() >= 4096 {
+            self.method_bodies.retain(|_, body| body.strong_count() > 0);
+        }
+        collect_method_bodies(&module.body, &mut self.method_bodies);
         if !declarations.is_empty() {
             if self.parsed_declarations.len() >= 64 {
                 self.parsed_declarations
@@ -4869,4 +4873,75 @@ fn module_local_names(module: &Module) -> HashSet<Arc<str>> {
             _ => None,
         })
         .collect()
+}
+
+/// Record the body of each method declared in `entries`, at any depth.
+fn collect_method_bodies(entries: &[Entry], out: &mut HashMap<usize, std::sync::Weak<Expr>>) {
+    for entry in entries {
+        match entry {
+            Entry::Property(prop) => {
+                if prop.is_method
+                    && let Some(Expr::Lambda(_, body)) = &prop.value
+                {
+                    out.insert(Arc::as_ptr(body) as usize, Arc::downgrade(body));
+                }
+                if let Some(value) = &prop.value {
+                    collect_method_bodies_in(value, out);
+                }
+                if let Some(body) = &prop.body {
+                    collect_method_bodies(body, out);
+                }
+            }
+            Entry::ClassDef(_, _, _, body) => collect_method_bodies(body, out),
+            Entry::ForGenerator(generator) => collect_method_bodies(&generator.body, out),
+            Entry::WhenGenerator(generator) => {
+                collect_method_bodies(&generator.body, out);
+                if let Some(body) = &generator.else_body {
+                    collect_method_bodies(body, out);
+                }
+            }
+            Entry::DynProperty(key, value) | Entry::Predicate(key, value) => {
+                collect_method_bodies_in(key, out);
+                collect_method_bodies_in(value, out);
+            }
+            Entry::Spread(expr) | Entry::Elem(expr) => collect_method_bodies_in(expr, out),
+            Entry::TypeAlias(..) => {}
+        }
+    }
+}
+
+/// [`collect_method_bodies`] for the object bodies inside `expr`.
+fn collect_method_bodies_in(expr: &Expr, out: &mut HashMap<usize, std::sync::Weak<Expr>>) {
+    match expr {
+        Expr::New(_, body, _) | Expr::InferredNew(_, body) | Expr::ObjectBody(body) => {
+            collect_method_bodies(body, out);
+        }
+        Expr::Field(inner, _)
+        | Expr::NullSafeField(inner, _)
+        | Expr::Is(inner, _)
+        | Expr::As(inner, _)
+        | Expr::Checked(inner, _)
+        | Expr::Unop(_, inner)
+        | Expr::Throw(inner)
+        | Expr::Trace(inner, _)
+        | Expr::Constraint(inner, _, _)
+        | Expr::TemplateLocals(_, inner) => collect_method_bodies_in(inner, out),
+        Expr::Lambda(_, body) => collect_method_bodies_in(body, out),
+        Expr::Index(a, b) | Expr::Binop(_, a, b) | Expr::Let(_, a, b) => {
+            collect_method_bodies_in(a, out);
+            collect_method_bodies_in(b, out);
+        }
+        Expr::If(a, b, c) => {
+            collect_method_bodies_in(a, out);
+            collect_method_bodies_in(b, out);
+            collect_method_bodies_in(c, out);
+        }
+        Expr::Call(callee, args) => {
+            collect_method_bodies_in(callee, out);
+            for arg in args {
+                collect_method_bodies_in(arg, out);
+            }
+        }
+        _ => {}
+    }
 }

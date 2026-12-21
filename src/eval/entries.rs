@@ -1516,9 +1516,9 @@ impl Evaluator {
                     // Where the loop stands if this iteration fails.
                     st.failed_iteration = iteration;
                     let mut iter_scope = shadowed(active_scope.child(), &st.shadow);
-                    iter_scope.set(&fgen.val_var, v.clone());
+                    iter_scope.set_value(&fgen.val_var, v.clone());
                     if let Some(key_var) = &fgen.key_var {
-                        iter_scope.set(key_var, k.clone());
+                        iter_scope.set_value(key_var, k.clone());
                     }
                     let variables = std::iter::once((fgen.val_var.as_str(), v))
                         .chain(fgen.key_var.as_deref().map(|name| (name, k)));

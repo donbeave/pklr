@@ -206,6 +206,7 @@ impl Evaluator {
             module_names: HashMap::default(),
             module_declarations: HashMap::default(),
             parsed_declarations: HashMap::default(),
+            method_bodies: HashMap::default(),
             reflecting_classes: Vec::new(),
             grew: false,
         }
@@ -254,6 +255,7 @@ impl Evaluator {
                 self.body_roots_cache.clear();
                 self.module_declarations.clear();
                 self.parsed_declarations.clear();
+                self.method_bodies.clear();
             }
             result
         })
@@ -446,6 +448,7 @@ impl Evaluator {
             self.module_declarations.clear();
             self.parsed_declarations.clear();
         }
+        self.method_bodies.clear();
         self.module_path_admitted.clear();
     }
 
