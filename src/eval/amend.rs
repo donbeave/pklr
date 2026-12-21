@@ -1461,14 +1461,12 @@ impl Evaluator {
         scope: &Scope,
         depth: usize,
     ) -> Result<Value> {
-        // A module value that kept no entries is amended as the module itself
-        // is: loaded whole, its members keep the types they declare.
+        // A partial module value is amended as the module itself is: whole,
+        // its members keep the types they declare.
         if let Value::Object(_, Some(source)) = &base
-            && source.is_metadata_only()
-            && let Some(path) = &source.module_path
-            && let Some(whole) = self.reload_module_whole(path, depth + 1)?
-            && matches!(&whole, Value::Object(_, Some(loaded)) if !loaded.is_metadata_only())
+            && source.module_path.is_some()
         {
+            let whole = self.whole_module(base, depth + 1)?;
             return self.eval_value_amendment(whole, overlay_entries, scope, depth);
         }
         if overlay_entries

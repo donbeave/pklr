@@ -820,6 +820,16 @@ impl Evaluator {
         if let Some(cached) = self.narrowed_import_cache.get(&key) {
             return Ok(cached.clone());
         }
+        // Partial evaluation is only an optimization: the module is evaluated
+        // whole when a narrowed value could be seen. That is when one of its
+        // members hands out the module's own value, and when an import of it
+        // was narrowed to other members already: the scope it saved for the
+        // checks of its types holds only what that import needed.
+        if !self.narrowed_modules.insert(canonical.clone())
+            || self.module_lets_itself_escape(path)?
+        {
+            return self.eval_import_file(path, depth);
+        }
         self.import_cache
             .insert(canonical.clone(), Value::Object(Arc::default(), None));
         self.imports_in_flight.insert(canonical.clone());
@@ -838,28 +848,69 @@ impl Evaluator {
         result
     }
 
-    /// The module at `path` evaluated for all its members, whatever an import
-    /// of it already evaluated, or `None` while it is being evaluated.
-    pub(super) fn reload_module_whole(
-        &mut self,
-        path: &Path,
-        depth: usize,
-    ) -> Result<Option<Value>> {
-        let canonical = self.canonicalize_io(path)?;
-        if self.imports_in_flight.contains(&canonical)
-            || self.scoped_imports_in_flight.contains(&canonical)
-        {
-            return Ok(None);
+    /// Whether the module at `path`, or one it amends or extends, can hand
+    /// out its own value (see `module_escapes`).
+    fn module_lets_itself_escape(&mut self, path: &Path) -> Result<bool> {
+        let mut pending = vec![(self.parse_file(path)?, path.to_path_buf())];
+        let mut seen = HashSet::default();
+        while let Some((module, path)) = pending.pop() {
+            if !seen.insert(path.clone()) || seen.len() > self.max_depth {
+                continue;
+            }
+            let functions: HashSet<Name> = module
+                .body
+                .iter()
+                .filter_map(|entry| match entry {
+                    Entry::Property(prop) if prop.is_method => Some(prop.name.clone()),
+                    _ => None,
+                })
+                .collect();
+            if module_escapes(&module.body, &functions) {
+                return Ok(true);
+            }
+            for uri in [module.amends.as_deref(), module.extends.as_deref()]
+                .into_iter()
+                .flatten()
+            {
+                if let Some((base, base_path)) = self.load_parsed_module(uri, &path)? {
+                    pending.push((base, PathBuf::from(base_path)));
+                }
+            }
         }
-        if let Some(whole) = self.reloaded_modules.get(&canonical) {
-            return Ok(Some(whole.clone()));
+        Ok(false)
+    }
+
+    /// Whether the module at `path` is being evaluated.
+    pub(super) fn module_is_open(&self, path: &Path) -> bool {
+        self.open_modules.iter().any(|open| open == path)
+    }
+
+    /// The whole module a partial module value stands for: one a narrowed
+    /// import, or an import cut short by a cycle, evaluated for some members,
+    /// recorded as its `module_path`. A value of an unfinished module is
+    /// completed as its import is (`eval_import_file`); a module that is
+    /// still being evaluated cannot be completed and fails.
+    pub(super) fn whole_module(&mut self, value: Value, depth: usize) -> Result<Value> {
+        let Value::Object(_, Some(source)) = &value else {
+            return Ok(value);
+        };
+        let Some(path) = source.module_path.clone() else {
+            return Ok(value);
+        };
+        let cycle = || {
+            Error::Eval(format!(
+                "Cannot amend module `{}` while it is being evaluated: its import is circular.",
+                path.display()
+            ))
+        };
+        if self.module_is_open(&path) {
+            return Err(cycle());
         }
-        self.scoped_imports_in_flight.insert(canonical.clone());
-        let result = self.eval_file_inner_with_scope(path, depth, None);
-        self.scoped_imports_in_flight.remove(&canonical);
-        let whole = result?;
-        self.reloaded_modules.insert(canonical, whole.clone());
-        Ok(Some(whole))
+        let whole = self.eval_import_file(&path, depth)?;
+        match &whole {
+            Value::Object(_, Some(source)) if source.module_path.is_some() => Err(cycle()),
+            _ => Ok(whole),
+        }
     }
 
     /// The cached value of a local import, counting reads of an in-flight
@@ -889,8 +940,14 @@ impl Evaluator {
         depth: usize,
     ) -> Result<Value> {
         let val = self.eval_file_inner_with_scope(path, depth, None)?;
-        self.import_cache
-            .insert(canonical.to_path_buf(), val.clone());
+        // A module cut short by an import cycle is partial: it is evaluated
+        // again when it is imported once the cycle is done.
+        if matches!(&val, Value::Object(_, Some(source)) if source.module_path.is_some()) {
+            self.import_cache.remove(canonical);
+        } else {
+            self.import_cache
+                .insert(canonical.to_path_buf(), val.clone());
+        }
         Ok(val)
     }
 

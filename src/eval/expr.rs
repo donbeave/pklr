@@ -726,11 +726,18 @@ impl Evaluator {
                                 .any(|name| name.as_ref() == field.as_str())
                                 .then(|| source.scope().get(field.as_str()).cloned())?
                         };
-                        let val = map
-                            .get(field.as_str())
-                            .cloned()
-                            .or_else(hidden)
-                            .ok_or_else(|| {
+                        let found = map.get(field.as_str()).cloned().or_else(hidden);
+                        // A partial module value lacks members its module
+                        // has: read them from the whole module.
+                        if found.is_none()
+                            && let Some(path) = source.as_ref().and_then(|s| s.module_path.as_ref())
+                            && !self.module_is_open(path)
+                            && let Value::Object(whole, _) = self.whole_module(obj.clone(), depth + 1)?
+                            && let Some(val) = whole.get(field.as_str())
+                        {
+                            return Ok(val.clone());
+                        }
+                        let val = found.ok_or_else(|| {
                                 Error::Eval(
                                     missing_member_error(source, obj_expr, field, scope)
                                         .unwrap_or_else(|| {

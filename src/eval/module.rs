@@ -1008,7 +1008,9 @@ impl Evaluator {
             )));
         }
         self.open_bodies.push(Arc::clone(&module.body));
+        self.open_modules.push(path.to_path_buf());
         let result = self.eval_open_module(module, path, depth, inherited_scope, requested_fields);
+        self.open_modules.pop();
         self.open_bodies.pop();
         result
     }
@@ -1300,14 +1302,11 @@ impl Evaluator {
             .filter(|prop| declared_hidden(declarations.clone(), &prop.name) == Some(true))
             .map(|prop| prop.name.clone())
             .collect();
-        // The value `module` and `this` hold has no entries to rebuild it
-        // from, so one that amends it must find the module again to check the
-        // types its members declare.
-        let module_path = (depth > 0).then(|| Arc::<Path>::from(path));
-        if !hidden_members.is_empty()
-            || (module_path.is_some() && declarations.clone().any(|prop| prop.type_ann.is_some()))
+        // The value `module` and `this` hold while the module is evaluated
+        // is partial: it has no entries to rebuild it from, so one that
+        // amends it completes it first (`whole_module`).
         {
-            let mut source = Arc::unwrap_or_clone(module_source(None, module_path));
+            let mut source = Arc::unwrap_or_clone(module_source(None, Some(Arc::from(path))));
             source.hidden_members = hidden_members.clone();
             scope.set(
                 MODULE_HIDDEN,
@@ -1938,15 +1937,12 @@ impl Evaluator {
                 .map(|prop| Entry::Property(self.settled_member(prop, &scope, &member_names)))
                 .collect()
         };
-        // A value without entries cannot be amended from them: it records
-        // the module's path, to find the module whole when it is amended.
-        let reloadable = depth > 0
-            && module_entries.is_empty()
-            && effective_late_properties
-                .values()
-                .any(|prop| prop.type_ann.is_some());
+        // A partial value records the module's path, to find the module
+        // whole when it is amended (`whole_module`).
+        let partial = depth > 0
+            && (requested_output_fields.is_some() || self.inherits_unfinished_module(path));
         let source = if module_entries.is_empty()
-            && !reloadable
+            && !partial
             && deprecated.is_empty()
             && poisoned_members.is_empty()
             && !is_abstract
@@ -1982,7 +1978,7 @@ impl Evaluator {
                 kind: ObjectKind::Object,
                 is_parsed_json: false,
                 is_module: true,
-                module_path: reloadable.then(|| Arc::from(path)),
+                module_path: partial.then(|| Arc::from(path)),
                 prototype: None,
             }))
         };
@@ -2035,7 +2031,7 @@ impl Evaluator {
             self.scope_keys
                 .insert(namespace.clone(), path.to_path_buf());
         }
-        let mut snapshot = ModuleScopeSnapshot {
+        let snapshot = ModuleScopeSnapshot {
             values: Arc::new(own_scope.flatten()),
             type_aliases: Arc::new(type_aliases),
             alias_definers,
@@ -2048,14 +2044,13 @@ impl Evaluator {
             overridden_properties,
             annotations: module_annotations.clone(),
         };
-        // A narrowed import evaluates only the members it needs. Another one,
-        // of the same module, saved its own: keep what both evaluated.
-        if requested_output_fields.is_some()
-            && let Some(earlier) = self.module_scopes.get(path)
-        {
-            snapshot = snapshot.merged_over(earlier);
+        // A narrowed evaluation saves its scope only where no other
+        // evaluation of the module saved one: a second narrowed import of a
+        // module is evaluated whole (`eval_file_with_requested_fields`), and
+        // a whole evaluation replaces what a narrowed one saved.
+        if requested_output_fields.is_none() || !self.module_scopes.contains_key(path) {
+            self.module_scopes.insert(path.to_path_buf(), snapshot);
         }
-        self.module_scopes.insert(path.to_path_buf(), snapshot);
         // An imported module whose failed property this output renders fails
         // the output, as rendering that property directly would.
         let module_map = Arc::new(out);

@@ -326,6 +326,140 @@ pub(super) fn is_intrinsic_object_method(method: &str) -> bool {
     )
 }
 
+/// Whether a member of the module `body` can hand out the module's own value:
+/// a bare `module`, or `this` where it is the module, read as a value rather
+/// than for one of its members, or a method of the module object called on
+/// it (`module.toMap()`). Whoever receives that value can read, amend or
+/// render any member, so the module cannot be evaluated for some members
+/// only. `functions` are the methods the module declares itself: a call of
+/// one through `module` reads that member alone.
+pub(super) fn module_escapes(body: &[Entry], functions: &HashSet<Name>) -> bool {
+    body.iter().any(|entry| entry_lets_module_escape(entry, true, false, functions))
+}
+
+fn entry_lets_module_escape(
+    entry: &Entry,
+    this_is_module: bool,
+    shadowed: bool,
+    functions: &HashSet<Name>,
+) -> bool {
+    let expr = |expr: &Expr, this_is_module: bool| {
+        expr_lets_module_escape(expr, this_is_module, shadowed, functions)
+    };
+    let body = |body: &[Entry], this_is_module: bool, shadowed: bool| {
+        body.iter()
+            .any(|entry| entry_lets_module_escape(entry, this_is_module, shadowed, functions))
+    };
+    let constraints = |ty: &crate::parser::TypeExpr| {
+        ty.constraints().into_iter().any(|constraint| expr(constraint, false))
+    };
+    match entry {
+        Entry::Property(prop) => {
+            prop.value.as_ref().is_some_and(|value| expr(value, this_is_module))
+                || prop.body.as_ref().is_some_and(|entries| body(entries, false, shadowed))
+                || prop.type_ann.as_ref().is_some_and(constraints)
+        }
+        Entry::DynProperty(key, value) | Entry::Predicate(key, value) => {
+            expr(key, this_is_module) || expr(value, this_is_module)
+        }
+        Entry::Spread(value) | Entry::Elem(value) => expr(value, this_is_module),
+        Entry::ForGenerator(generator) => {
+            let binds_module = generator.val_var == "module"
+                || generator.key_var.as_deref() == Some("module");
+            expr(&generator.collection, this_is_module)
+                || body(&generator.body, this_is_module, shadowed || binds_module)
+        }
+        Entry::WhenGenerator(generator) => {
+            expr(&generator.condition, this_is_module)
+                || body(&generator.body, this_is_module, shadowed)
+                || generator
+                    .else_body
+                    .as_ref()
+                    .is_some_and(|entries| body(entries, this_is_module, shadowed))
+        }
+        Entry::ClassDef(_, _, _, entries) => body(entries, false, shadowed),
+        Entry::TypeAlias(_, ty, _) => constraints(ty),
+    }
+}
+
+fn expr_lets_module_escape(
+    expr: &Expr,
+    this_is_module: bool,
+    shadowed: bool,
+    functions: &HashSet<Name>,
+) -> bool {
+    let is_module = |expr: &Expr| match expr {
+        Expr::Ident(name) => (name == "module" && !shadowed) || (name == "this" && this_is_module),
+        _ => false,
+    };
+    let walk = |expr: &Expr| expr_lets_module_escape(expr, this_is_module, shadowed, functions);
+    let walk_in = |expr: &Expr, this_is_module: bool, shadowed: bool| {
+        expr_lets_module_escape(expr, this_is_module, shadowed, functions)
+    };
+    let body = |entries: &[Entry]| {
+        entries
+            .iter()
+            .any(|entry| entry_lets_module_escape(entry, false, shadowed, functions))
+    };
+    let constraints = |ty: &crate::parser::TypeExpr| {
+        ty.constraints()
+            .into_iter()
+            .any(|constraint| walk_in(constraint, false, shadowed))
+    };
+    match expr {
+        Expr::Ident(_) => is_module(expr),
+        // A member read through the module reads that member alone.
+        Expr::Field(base, _) | Expr::NullSafeField(base, _) => !is_module(base) && walk(base),
+        Expr::Index(base, key) => (!is_module(base) && walk(base)) || walk(key),
+        Expr::Call(callee, args) => {
+            let reads_module = match callee.as_ref() {
+                Expr::Field(base, method) | Expr::NullSafeField(base, method)
+                    if is_module(base) =>
+                {
+                    !functions.contains(method.as_str())
+                }
+                _ => walk(callee),
+            };
+            reads_module || args.iter().any(walk)
+        }
+        Expr::New(_, entries, _) | Expr::InferredNew(_, entries) | Expr::ObjectBody(entries) => {
+            body(entries)
+        }
+        Expr::Binop(_, left, right) => walk(left) || walk(right),
+        Expr::If(cond, then_expr, else_expr) => walk(cond) || walk(then_expr) || walk(else_expr),
+        Expr::Let(name, value, body) => {
+            walk(value) || walk_in(body, this_is_module, shadowed || name == "module")
+        }
+        Expr::Lambda(params, body) => walk_in(
+            body,
+            this_is_module,
+            shadowed || params.iter().any(|param| param == "module"),
+        ),
+        Expr::Is(value, ty) | Expr::As(value, ty) | Expr::Checked(value, ty) => {
+            walk(value) || constraints(ty)
+        }
+        Expr::TemplateLocals(locals, body) => locals.late_exprs().any(walk) || walk(body),
+        Expr::StringInterpolation(parts) => parts.iter().any(|part| match part {
+            StringInterpPart::Expr(expr) => walk(expr),
+            StringInterpPart::Literal(_) => false,
+        }),
+        Expr::Unop(_, value)
+        | Expr::Throw(value)
+        | Expr::Trace(value, _)
+        | Expr::Constraint(value, ..)
+        | Expr::Read(value, _)
+        | Expr::ReadOrNull(value, _)
+        | Expr::ReadGlob(value, _) => walk(value),
+        Expr::Null
+        | Expr::Bool(_)
+        | Expr::Int(_)
+        | Expr::Float(_)
+        | Expr::String(_)
+        | Expr::Import(..)
+        | Expr::ImportGlob(..) => false,
+    }
+}
+
 pub(super) fn collect_type_import_field_uses(
     ty: &crate::parser::TypeExpr,
     uses: &mut HashMap<String, ImportUse>,
