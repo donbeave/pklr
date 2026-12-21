@@ -67,6 +67,7 @@ cases!(
     gap01_late_unamended_member,
     gap01_local_function,
     gap01_local_property,
+    gap01_member_constraint,
     gap01_nested_base_local,
     gap01_nested_base_local_let,
     gap01_nested_base_local_redeclared,

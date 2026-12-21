@@ -1364,13 +1364,8 @@ pub(super) fn property_reference_names(prop: &Property) -> HashSet<Name> {
         collect_entry_refs(body, &mut refs, &shadows);
         collect_sibling_field_refs_entries(body, &mut refs);
     }
-    refs
-}
-
-/// The names a `local` member reads, the ones its type's constraints read
-/// included: a constraint is checked where the local is evaluated.
-pub(super) fn local_reference_names(prop: &Property) -> HashSet<Name> {
-    let mut refs = property_reference_names(prop);
+    // A constraint of the type is checked where the member is evaluated, and
+    // reads what it names there.
     if let Some(ty) = &prop.type_ann {
         refs.extend(type_reference_names(ty));
     }

@@ -1899,8 +1899,25 @@ impl Evaluator {
             .and_then(|base| self.module_scopes.get(base))
             .map(|base| base.overridden_properties.clone())
             .unwrap_or_default();
+        // A constraint of an inherited member that this module leaves alone
+        // is checked again when it reads a member this module redeclares:
+        // `lim = 3` over `x: Int(this < lim) = 5`.
+        let redeclared: HashSet<&str> = body
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Property(prop) if !has_modifier(&prop.modifiers, Modifier::Local) => {
+                    Some(&*prop.name)
+                }
+                _ => None,
+            })
+            .collect();
         for parent in inherited {
-            if overridden.contains(&parent.name)
+            if (overridden.contains(&parent.name)
+                || parent.type_ann.as_ref().is_some_and(|ty| {
+                    type_reference_names(ty)
+                        .iter()
+                        .any(|name| redeclared.contains(&**name))
+                }))
                 && !seen.contains(&*parent.name)
                 && !has_modifier(&parent.modifiers, Modifier::Local)
                 && let Some(value) = public.get(&*parent.name)
