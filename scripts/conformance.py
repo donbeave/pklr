@@ -301,7 +301,10 @@ def main():
     version = pkl_version()
     repo = checkout(version, args.repo)
     commit = corpus_commit(repo)
-    inputs = repo / SNIPPETS
+    # Both tools get the real path. pklr resolves symbolic links in a module's
+    # URI and pkl does not, so a linked target/ would turn the files that print
+    # their own URI into mismatches on one machine only.
+    inputs = (repo / SNIPPETS).resolve()
     if not inputs.is_dir():
         sys.exit(f"no snippet tests at {inputs}")
     if gate_base is not None and (gate_base[1], gate_base[2]) != (version, commit):

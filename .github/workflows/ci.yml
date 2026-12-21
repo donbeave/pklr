@@ -138,7 +138,9 @@ jobs:
       - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
         with:
           cache-generation: conformance-v1
-      - run: scripts/conformance.py --gate scripts/conformance-baseline.json --timeout 60 -v
+      # The gate checks results, not speed: api/reflect5.pkl takes 12 s on a
+      # laptop and more than 60 s on a runner, so a file gets 300 s.
+      - run: scripts/conformance.py --gate scripts/conformance-baseline.json --timeout 300 -v
   final:
     needs: [test, windows, msrv, semver, lint, conformance]
     runs-on: ubuntu-latest
