@@ -37,29 +37,65 @@ The premise: pklr evaluates a module partially as an optimization, and a partial
 4. Merged: two narrowed imports of one module saved two partial scopes, and `ModuleScopeSnapshot::merged_over` (`src/eval.rs`) joined them, replacing the larger with the smaller (`gap16_f6_*`).
 5. Each path reached the result through an amendment that merged the evaluated members unchecked (`eval_value_amendment`, `eval_amended_object`, `src/eval/amend.rs`) or through a member read or render of the view that lacked members.
 
+Each path reached a result in round 9. Round 10 gives them one place:
+
+- `whole_module` (`src/eval/loading.rs`) is the one place a partial module
+  value becomes whole: amending a narrowed import, or an import cut short by
+  a cycle, and reading a member that its view lacks, evaluate the import whole
+  through `eval_import_file`. An import used as a whole object (`toMap`,
+  `toDynamic`, `getProperty`, `hasProperty`, ..., passed to a function) is
+  never narrowed (`is_intrinsic_object_method`, `src/eval/analysis.rs`). A
+  module still being evaluated cannot be made whole: amending it fails with
+  "Cannot amend module ... while it is being evaluated", a real cycle error,
+  never an unchecked merge.
+- A module amended while it is evaluated (`(module) { }` in its own body, or
+  an import in a cycle) is rebuilt from what it declares
+  (`open_module_declarations`): its typed members are checked, its methods
+  and locals are bound, and a local that is not settled yet is a deferred
+  "Circular reference" failure.
+- An amendment may add only members its base declares
+  (`check_new_members`/`check_amendment_body`, `src/eval/amend.rs`), the same
+  rule for properties, generators and spreads, for a module and for a class
+  instance. A module value carries a `ModuleIdentity` (its name and path);
+  `module` and `this` of a module always carry its source, so no code tells a
+  module by a binding name or by a missing source.
+- A constraint reads a module `local` as the amended receiver sees it: the
+  local is evaluated in the receiver's scope and `this` is the checked value
+  only inside the constraint itself (`Expr::TemplateLocals`, also carried
+  into a constraint inside a type argument such as `Listing<Int(this < b)>`).
+- Names: a call `f(..)` looks among methods only; one rule
+  (`types::new_of_type`) reads a declared type where it was declared.
+  Whole-object methods are decided by the value's kind: a module is not a
+  `Dynamic` (`ObjectSource::is_dynamic`), so it has no `toList` and
+  `containsKey`.
+
+Removed: `reload_module_whole` and its cache `reloaded_modules`,
+`ModuleScopeSnapshot::merged_over`, `self_under_param`/`get_beside`,
+`with_type_names`, `scope_for_expected_type`, the `inherited_names` return,
+the module without a source, `poison_module_arguments` with
+`module_arg_members`/`module_arg_used`, the four open-class member checks and
+`validate_new_object_body` (now `check_new_members`), `module_for_type_check`,
+and the `getClass`/`reflect` paths that recognised a module by its binding
+name. `with_type_locals`/`shadow_type_reads` stay: they carry a module's late
+locals into a constraint, now also into the text of a constrained base type.
+
 ## Known faults that are not fixed here
 
-Each has a case directory under `tests/apple/cases/` that is not listed in
-`tests/apple_compare.rs`; `reviews/result.md` of the ChainArgos pklr area
+Each has a case directory under `tests/apple/cases/` named in `OPEN` of
+`tests/apple_compare.rs`, which refuses a case directory it does not list
+and does not run these; `reviews/result.md` of the ChainArgos pklr area
 describes them.
 
-- `gap03_*`: an amended module whose base reads a member the amender
-  overrides through `super`, a local or a method of the same name.
-- `gap02_lambda_before_method`, `gap07_mutual`, `gap08_type_any`: a lambda
-  that calls a method of its class before the property; mutually recursive
-  local functions; `Any` as a parameter type.
-- `gap01_module_member_in_amended_object`, `gap01_typed_object_local`.
-- `gap15_r13_alias`: the same three-module chain where the last module
-  declares `local typealias C = Int` for the class `C` its base's member is
-  declared with: the member is built as the alias (`Cannot instantiate ... Int`).
-  The class name is read in the amending module, where the alias hides it.
-  Apple pkl reads it where the class was declared. A shadowing `local` value
-  or class is fixed (cases `gap15_r13_shadow`, `_local_class`, `_listing`).
-- `gap15_r21_let_call`: a call `f(..)` names a function, never a value, in
-  Apple pkl. pklr keeps functions and values in one namespace. A parameter
-  named like the function is told apart (the function is called), but a
-  `let` variable or a nested `local` that holds a lambda and is named like
-  the function still takes the call.
+- `gap03_super_read`, `gap03_super_amend`, `gap03_extends_method`,
+  `gap03_local_not_override`, `gap03_two_levels_override`: an amended module
+  read through an importer loses the members its base declares, when the
+  amender reads them through `super`, overrides them with a method or a
+  `local` of the same name, or overrides the member that reads a failing one.
+- `gap01_nested_local_reads_child`, `_plain`: a body `local` that reads a
+  nested child object of the same body.
+- `gap02_lambda_before_method`, `gap07_mutual`: a lambda that calls a method
+  of its class before the property; mutually recursive local functions.
+- `gap08_type_any`: `new Any {}` is accepted.
 - `(module) { ... }` and `(this) { ... }` in the module that is being
   evaluated (the main module, or an imported one amending its own `module`)
   skip the constraints of its typed members. A module value that an importer
@@ -68,20 +104,12 @@ describes them.
   itself (a Listing `x = new Listing { k; x[0] + 1 }`, a Mapping, a body
   `x { a = k; b = x.a + 1 }`, a member that reads such a member) keeps its
   own evaluated elements when the amender changes `k`.
-- Cases recorded in earlier rounds but never run by `tests/apple_compare.rs`
-  until round 10, which now refuses an unlisted case directory: an amended
-  module read through an importer loses inherited members
-  (`gap03_super_read`, `gap03_super_amend`, `gap03_extends_method`,
-  `gap03_local_not_override`, `gap03_two_levels_override`); a body local
-  reading a nested child (`gap01_nested_local_reads_child`, `_plain`); a
-  lambda or a function read before its declaration (`gap02_lambda_before_method`,
-  `gap07_mutual`); `new Any {}` is accepted (`gap08_type_any`).
-- `gap13_s2_chain_forward`: a chain of modules that amend one another's
+- `gap13_s2_chain_forward` (pklr's output is right, but slow): a chain of modules that amend one another's
   hidden members, where the member reads a `local` that reads a member
   declared later in its module, is still exponential in the chain's depth
   (16 levels: 21 s; Apple pkl is instant). The same chain with that member
   declared first is fast.
-- `gap13_s2_chain_constrained`: the same chain with a constrained type on the
+- `gap13_s2_chain_constrained` (right output, 30 s in a debug build): the same chain with a constrained type on the
   amended member (`hidden x: m0(v >= 0) = (m0) {}`), and members read through
   `this`, `module` or a method, are evaluated again for every amendment.
 
