@@ -1470,26 +1470,14 @@ fn member_signature<'a>(obj: &'a Value, method: &str) -> Option<Signature<'a>> {
 /// A function's parameter names, body and captured scope.
 type Signature<'a> = (&'a [String], &'a Expr, &'a ScopeMap);
 
-/// `expr` as an argument for a parameter of type `ty`, `None` when it is not
-/// an untyped `new { ... }`, or chooses between some, for which the type is
-/// the only thing to say what to build.
-fn expecting(expr: &Expr, ty: &parser::TypeExpr) -> Option<Expr> {
+/// Whether `expr` is an untyped `new { ... }`, or chooses between some, for
+/// which the declared type of the parameter is the only thing to say what to
+/// build.
+fn is_untyped_new(expr: &Expr) -> bool {
     match expr {
-        Expr::New(None, entries, params) if params.is_empty() => {
-            Some(Expr::InferredNew(ty.clone(), Arc::clone(entries)))
-        }
-        Expr::If(cond, then_expr, else_expr) => {
-            let (typed_then, typed_else) = (expecting(then_expr, ty), expecting(else_expr, ty));
-            if typed_then.is_none() && typed_else.is_none() {
-                return None;
-            }
-            Some(Expr::If(
-                cond.clone(),
-                Box::new(typed_then.unwrap_or_else(|| (**then_expr).clone())),
-                Box::new(typed_else.unwrap_or_else(|| (**else_expr).clone())),
-            ))
-        }
-        _ => None,
+        Expr::New(None, _, params) => params.is_empty(),
+        Expr::If(_, then_expr, else_expr) => is_untyped_new(then_expr) || is_untyped_new(else_expr),
+        _ => false,
     }
 }
 
@@ -1550,25 +1538,55 @@ impl Evaluator {
         depth: usize,
     ) -> Result<Vec<Value>> {
         let mut evaled = Vec::with_capacity(args.len());
-        let declared = args
-            .iter()
-            .any(parser::has_untyped_result_new)
-            .then(callee)
-            .flatten()
-            .map(|(params, body, captured)| (params, parser::checked_param_types(body), captured));
+        let declared = if args.iter().any(is_untyped_new) {
+            callee().map(|(params, body, captured)| {
+                (params, parser::checked_param_types(body), captured)
+            })
+        } else {
+            None
+        };
         for (index, arg) in args.iter().enumerate() {
-            let typed = declared.as_ref().and_then(|(params, types, captured)| {
+            let expected = declared.as_ref().and_then(|(params, types, captured)| {
                 let name = params.get(index)?;
                 let (_, ty) = types.iter().find(|(param, _)| *param == name.as_str())?;
-                if names_resolve_alike(ty, scope, captured) {
-                    expecting(arg, ty)
-                } else {
-                    None
-                }
+                names_resolve_alike(ty, scope, captured).then_some(*ty)
             });
-            evaled.push(self.eval_expr(typed.as_ref().unwrap_or(arg), scope, depth + 1)?);
+            evaled.push(match expected {
+                Some(ty) if is_untyped_new(arg) => {
+                    self.eval_expecting(arg, ty, scope, depth + 1)?
+                }
+                _ => self.eval_expr(arg, scope, depth + 1)?,
+            });
         }
         Ok(evaled)
+    }
+
+    /// `arg`, an untyped `new` (see [`is_untyped_new`]), built as a `new` of
+    /// `ty`; of the branch an `if` chooses, which is built the same way.
+    fn eval_expecting(
+        &mut self,
+        arg: &Expr,
+        ty: &parser::TypeExpr,
+        scope: &Scope,
+        depth: usize,
+    ) -> Result<Value> {
+        match arg {
+            Expr::New(None, entries, params) if params.is_empty() => self.eval_expr(
+                &Expr::InferredNew(ty.clone(), Arc::clone(entries)),
+                scope,
+                depth + 1,
+            ),
+            Expr::If(cond, then_expr, else_expr) => {
+                let cond = self.eval_expr(cond, scope, depth + 1)?;
+                let chosen = if super::types::expect_bool(&cond)? {
+                    then_expr
+                } else {
+                    else_expr
+                };
+                self.eval_expecting(chosen, ty, scope, depth + 1)
+            }
+            other => self.eval_expr(other, scope, depth + 1),
+        }
     }
 }
 
