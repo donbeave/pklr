@@ -1959,7 +1959,10 @@ pub(super) fn values_eq(a: &Value, b: &Value) -> bool {
                 }
         }
         (Value::Object(a_map, a_src), Value::Object(b_map, b_src)) => {
-            if Arc::ptr_eq(a_map, b_map) && a_src == b_src {
+            // The same object is equal to itself. Only identity is cheap: a
+            // source holds the scope it was defined in, and comparing scopes
+            // by value walks every module and object they hold.
+            if a.same_as(b) {
                 return true;
             }
             match object_kinds_match(a_src.as_deref(), b_src.as_deref()) {

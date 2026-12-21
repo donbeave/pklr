@@ -172,8 +172,6 @@ impl Evaluator {
             layered_scopes: HashMap::default(),
             constraint_homes: HashMap::default(),
             rendered_member_failed: false,
-            module_arg_members: HashMap::default(),
-            module_arg_used: false,
             env_reads: BTreeMap::new(),
             scoped_imports_in_flight: HashSet::default(),
             narrowed_modules: HashSet::default(),
@@ -423,7 +421,6 @@ impl Evaluator {
         self.layered_scopes.clear();
         self.constraint_homes.clear();
         self.rendered_member_failed = false;
-        self.module_arg_members.clear();
         self.scoped_imports_in_flight.clear();
         self.narrowed_modules.clear();
         self.open_modules.clear();

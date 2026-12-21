@@ -2371,7 +2371,7 @@ const local Config = new {
 }
 open class Holder {
     selected = Config.selected
-    hasStale = Config.containsKey("stale")
+    hasStale = Config.hasProperty("stale")
 }
 holder = new Holder {}
 "#,
@@ -2480,8 +2480,8 @@ currentOnly = true
         r#"
 import "wrapper_a.pkl" as Wrapper
 open class Holder {
-    hasBase = Wrapper.containsKey("baseOnly")
-    hasCurrent = Wrapper.containsKey("currentOnly")
+    hasBase = Wrapper.hasProperty("baseOnly")
+    hasCurrent = Wrapper.hasProperty("currentOnly")
 }
 holder = new Holder {}
 "#,

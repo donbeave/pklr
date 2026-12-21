@@ -318,9 +318,20 @@ pub(super) fn object_method_import_receiver(expr: &Expr) -> Option<&str> {
 
 pub(super) fn is_intrinsic_object_method(method: &str) -> bool {
     // Import aliases evaluate to module objects. Only the methods a module
-    // has (those of `Typed`) are whole-object uses here; others, such as
+    // has (those of `Typed`) that read members by a name known at run time,
+    // render them, or hand the module to a function are whole-object uses
+    // here; `getClass` and `relativePathTo` read no member. Others, such as
     // `Dep.map()` or `Dep.mapValues()`, can only be methods it declares.
-    matches!(method, "toMap" | "toDynamic")
+    matches!(
+        method,
+        "toMap"
+            | "toDynamic"
+            | "getProperty"
+            | "getPropertyOrNull"
+            | "hasProperty"
+            | "toString"
+            | "ifNonNull"
+    )
 }
 
 /// Whether a member of the module `body` can hand out the module's own value:
