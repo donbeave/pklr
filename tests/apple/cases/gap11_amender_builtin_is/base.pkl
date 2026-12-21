@@ -1,0 +1,3 @@
+open module base
+typealias T = String(startsWith("a"))
+r = true

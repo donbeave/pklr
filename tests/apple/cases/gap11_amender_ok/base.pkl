@@ -1,0 +1,4 @@
+open module base
+const local function ok(s: String): Boolean = s == "a"
+typealias T = String(ok(this))
+v: T

@@ -404,7 +404,7 @@ impl Evaluator {
         }
         // The imports the inherited aliases name keep their modules.
         for (name, identity) in &inherited.module_identities {
-            if scope.vars.contains_key(&**name) {
+            if scope.get(name).is_some() {
                 scope.set_module_identity(name.clone(), identity.clone());
             }
         }
@@ -736,15 +736,20 @@ impl Evaluator {
         // reads of this module's bindings are not analyzed here.
         let evaluated_as_base = inherited_scope.is_some();
         if let Some(inherited_scope) = inherited_scope {
+            // On a level of their own, so the scope saved for this module
+            // does not hold what its amender binds.
+            let mut amender = scope.child();
+            amender.amender_layer = true;
             for (key, value) in inherited_scope.flatten() {
-                scope.set_name(key, value);
+                amender.set_name(key, value);
             }
             for (key, ty) in inherited_scope.flatten_type_aliases() {
-                scope.set_type_alias(key, ty);
+                amender.set_type_alias(key, ty);
             }
             for (key, identity) in inherited_scope.flatten_module_identities() {
-                scope.set_module_identity(key, identity);
+                amender.set_module_identity(key, identity);
             }
+            scope = amender.child();
         }
         let mut inherited_type_names = HashSet::default();
         let mut inherited_bases = Vec::new();
@@ -1513,7 +1518,8 @@ impl Evaluator {
             };
             effective_late_properties.insert(prop.name.clone(), prop);
         }
-        let type_aliases = scope.flatten_type_aliases();
+        let own_scope = scope.without_amender_layer();
+        let type_aliases = own_scope.flatten_type_aliases();
         let alias_definers = self.inherited_alias_definers(module, path, &type_aliases);
         let exported_types = self.exported_types(module, path);
         let local_names = module_local_names(module);
@@ -1530,13 +1536,13 @@ impl Evaluator {
         self.module_scopes.insert(
             path.to_path_buf(),
             ModuleScopeSnapshot {
-                values: Arc::new(scope.flatten()),
+                values: Arc::new(own_scope.flatten()),
                 type_aliases: Arc::new(type_aliases),
                 alias_definers,
                 exported_types,
                 local_names,
                 locals,
-                module_identities: scope.flatten_module_identities(),
+                module_identities: own_scope.flatten_module_identities(),
                 late_properties: effective_late_properties.into_values().collect(),
                 annotations: module_annotations.clone(),
             },
@@ -1984,7 +1990,7 @@ impl Evaluator {
                 if prop.value.is_none()
                     && let Some(body) = &prop.body
                     && entries_add_elements(body)
-                    && scope.vars.contains_key(prop.name.as_ref())
+                    && scope.get(prop.name.as_ref()).is_some()
                 {
                     let reads = referenced_roots(body);
                     if !reads.iter().any(|name| {

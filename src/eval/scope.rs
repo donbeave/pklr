@@ -170,6 +170,10 @@ pub(crate) struct Scope {
     /// captures its scope for an object keeps the header to replay with.
     pub(super) keeps_header: bool,
     pub(super) parent: Option<Arc<Scope>>,
+    /// Set on the level holding the bindings of the module that amends or
+    /// extends the module this scope belongs to, seeded into it for the
+    /// amender's sake. The bindings are not the module's own.
+    pub(super) amender_layer: bool,
 }
 
 /// The header of a body (see [`Scope::header`]) kept with its captured scope.
@@ -291,6 +295,7 @@ impl Default for Scope {
             generator_header: None,
             keeps_header: false,
             parent: None,
+            amender_layer: false,
         }
     }
 }
@@ -514,6 +519,18 @@ impl Scope {
                 .parent
                 .as_ref()
                 .is_some_and(|parent| parent.holds_listing_this())
+    }
+
+    /// This scope without the level that holds an amender's bindings (see
+    /// `amender_layer`): what the module itself binds.
+    pub(super) fn without_amender_layer(&self) -> Self {
+        let mut own = self.clone();
+        own.parent = match &self.parent {
+            Some(parent) if parent.amender_layer => parent.parent.clone(),
+            Some(parent) => Some(Arc::new(parent.without_amender_layer())),
+            None => None,
+        };
+        own
     }
 
     pub(super) fn child(&self) -> Self {

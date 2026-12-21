@@ -1,0 +1,2 @@
+module lib
+function ok(s: String): Boolean = s == "a"

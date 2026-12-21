@@ -1,0 +1,4 @@
+open module base
+import "lib.pkl"
+typealias T = String(lib.ok(this))
+v: T
