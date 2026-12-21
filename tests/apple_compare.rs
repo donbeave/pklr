@@ -495,6 +495,8 @@ cases!(
     gap13_s2_listing,
     gap13_s2_listing_amends,
     gap13_s2_new_module,
+    gap13_s2_self_listing,
+    gap13_s2_self_mapping,
     gap13_s2_typed_new,
     gap14_s4_base_module,
     gap14_s4_import_as,

@@ -39,5 +39,8 @@ describes them.
   that calls a method of its class before the property; mutually recursive
   local functions; `Any` as a parameter type.
 - `gap01_module_member_in_amended_object`, `gap01_typed_object_local`.
+- `gap13_s2_self_listing_amended`: an imported module's Listing member that
+  reads itself (`x = new Listing { k; x[0] + 1 }`) keeps its own evaluated
+  elements when the amender changes `k`.
 
 Reported upstream: https://github.com/jdx/pklr/issues/570 (the `local` fault).

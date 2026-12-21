@@ -406,6 +406,8 @@ impl Evaluator {
         }
         let opaque = |name: &Name| {
             unreadable(name)
+                // A member that reads itself (`x = new Listing { 1; x[0] }`).
+                || *name == prop.name
                 || (member_names.contains(name)
                     && !scope.get(name).is_some_and(|value| {
                         !matches!(value, Value::Failed(_) | Value::Lambda(..))
