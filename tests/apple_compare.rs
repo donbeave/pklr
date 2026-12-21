@@ -50,6 +50,7 @@ cases!(
     gap01_late_alias_is,
     gap01_late_alias_violated,
     gap01_late_in_lambda,
+    gap01_late_mixin,
     gap01_late_module_field,
     gap01_local_function,
     gap01_local_property,

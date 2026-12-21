@@ -1120,30 +1120,7 @@ impl Evaluator {
                     } else {
                         match const_message {
                             Some(message) => Err(Error::Eval(message)),
-                            None => {
-                                let mixin = prop
-                                    .type_ann
-                                    .as_ref()
-                                    .and_then(|ty| parser::mixin_typed_new(expr, ty));
-                                self.eval_expr(
-                                    mixin.as_ref().unwrap_or(expr),
-                                    &active_scope,
-                                    cx.depth,
-                                )
-                                .and_then(|value| {
-                                    // A declared type is checked when the local
-                                    // is read, so a mismatch poisons it.
-                                    match &prop.type_ann {
-                                        Some(ty) => self.check_local_value(
-                                            value,
-                                            ty,
-                                            &active_scope,
-                                            cx.depth,
-                                        ),
-                                        None => Ok(value),
-                                    }
-                                })
-                            }
+                            None => self.eval_local_value(prop, expr, &active_scope, cx.depth),
                         }
                     };
                     // Release the entry scope before binding, as for properties.

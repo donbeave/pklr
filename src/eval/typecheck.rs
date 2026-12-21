@@ -1897,6 +1897,27 @@ impl Evaluator {
 }
 
 impl Evaluator {
+    /// A `local` member's value: its expression, which a `Mixin` annotation
+    /// types, evaluated in `scope` and checked against its annotation. The
+    /// check runs when the local is read, so a mismatch poisons it.
+    pub(super) fn eval_local_value(
+        &mut self,
+        prop: &Property,
+        expr: &Expr,
+        scope: &Scope,
+        depth: usize,
+    ) -> Result<Value> {
+        let mixin = prop
+            .type_ann
+            .as_ref()
+            .and_then(|ty| crate::parser::mixin_typed_new(expr, ty));
+        let value = self.eval_expr(mixin.as_ref().unwrap_or(expr), scope, depth)?;
+        match &prop.type_ann {
+            Some(ty) => self.check_local_value(value, ty, scope, depth),
+            None => Ok(value),
+        }
+    }
+
     /// The check a typed `local` gets when it is evaluated. The members of a
     /// Listing or Mapping are checked as they are read, so a member that
     /// fails the check is kept as its error (see `coerce_lazy`).

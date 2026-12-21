@@ -2208,12 +2208,7 @@ impl Evaluator {
                 }
                 bound_types = Arc::clone(&late.types);
             }
-            let result = self
-                .eval_expr(expr, &template_scope, depth + 1)
-                .and_then(|value| match &late.prop.type_ann {
-                    Some(ty) => self.check_local_value(value, ty, &template_scope, depth),
-                    None => Ok(value),
-                });
+            let result = self.eval_local_value(&late.prop, expr, &template_scope, depth + 1);
             // A failure surfaces only where the member is read.
             match result {
                 Ok(value) => template_scope.set(name, value),
@@ -2285,20 +2280,7 @@ impl Evaluator {
                             && prop.value.is_some() =>
                     {
                         let value_expr = prop.value.as_ref().unwrap();
-                        let mixin = prop
-                            .type_ann
-                            .as_ref()
-                            .and_then(|ty| crate::parser::mixin_typed_new(value_expr, ty));
-                        let evaluated = self
-                            .eval_expr(mixin.as_ref().unwrap_or(value_expr), scope, depth)
-                            .and_then(|value| {
-                                // A declared type is checked when the local is
-                                // read, so a mismatch poisons it.
-                                match &prop.type_ann {
-                                    Some(ty) => self.check_local_value(value, ty, scope, depth),
-                                    None => Ok(value),
-                                }
-                            });
+                        let evaluated = self.eval_local_value(prop, value_expr, scope, depth);
                         match evaluated {
                             Ok(val) => scope.declare(&prop.name, val),
                             Err(Error::Eval(message)) => {

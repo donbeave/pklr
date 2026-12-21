@@ -1,0 +1,7 @@
+class Foo {
+  x: String = "none"
+  y: String = "none"
+}
+name: String = "default"
+local m: Mixin<Foo> = new { x = name }
+result: Foo = (new Foo { y = "q" }) |> m
