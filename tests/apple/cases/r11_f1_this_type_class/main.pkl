@@ -1,0 +1,7 @@
+// `this` as a type is the class of the object it is written in.
+class C {
+  a = 1
+  local myself: this = new Dynamic { a = 2 }
+  b = myself.a
+}
+res = new C {}

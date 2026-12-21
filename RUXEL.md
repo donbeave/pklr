@@ -131,6 +131,12 @@ describes them.
   gives 4. The copy of the in-flight module evaluates its members at once,
   and this member amends the copy while it is being built; Pkl never reads
   that member. An error, not a wrong value.
+- `r11_f1_object_self_recursion`: a member that reads itself through an
+  amendment of its own object (`r = if (n < 3) (this) { n = super.n + 1 }.r
+  else n`) fails with "Circular reference" where Pkl gives 3. The copy that
+  `(this) { ... }` makes evaluates every member at once, so the member that
+  amends the copy is cut at its first repeat, as a module's is. An error, not
+  a wrong value.
 - `gap13_s2_self_listing_amended`: an imported module's member that reads
   itself (a Listing `x = new Listing { k; x[0] + 1 }`, a Mapping, a body
   `x { a = k; b = x.a + 1 }`, a member that reads such a member) keeps its

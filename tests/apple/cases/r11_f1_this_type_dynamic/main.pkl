@@ -1,0 +1,6 @@
+// `this` as a type in an object of no class is `Dynamic`.
+res1 = new {
+  local myself: this = this
+  result = myself.bar
+  bar = 3
+}

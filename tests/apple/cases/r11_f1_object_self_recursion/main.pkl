@@ -1,0 +1,4 @@
+obj {
+  n = 0
+  r = if (n < 3) (this) { n = super.n + 1 }.r else n
+}

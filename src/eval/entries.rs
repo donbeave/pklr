@@ -560,7 +560,7 @@ impl Evaluator {
         scope: &Scope,
         depth: usize,
         entry_scopes: Option<&[Option<Arc<CapturedScope>>]>,
-        inherited_source: Option<&ObjectSource>,
+        inherited: Option<Inherited<'_>>,
         initial_non_const_members: Option<&HashSet<Name>>,
         // Generator bodies do not inherit the receiver's source entries, but
         // they do inherit its mapping-key semantics.
@@ -571,17 +571,19 @@ impl Evaluator {
         receiver_members: Option<&ReceiverMembers<'_>>,
     ) -> Result<Value> {
         self.open_bodies.push(entries.clone());
+        let receivers = self.receivers.len();
         let result = self.eval_open_body(
             entries,
             scope,
             depth,
             entry_scopes,
-            inherited_source,
+            inherited,
             initial_non_const_members,
             mapping_context,
             receiver_members,
         );
         self.open_bodies.pop();
+        self.receivers.truncate(receivers);
         let open = self.open_bodies.len();
         self.settled_bodies.retain(|body| *body < open);
         result
@@ -594,11 +596,12 @@ impl Evaluator {
         scope: &Scope,
         depth: usize,
         entry_scopes: Option<&[Option<Arc<CapturedScope>>]>,
-        inherited_source: Option<&ObjectSource>,
+        inherited: Option<Inherited<'_>>,
         initial_non_const_members: Option<&HashSet<Name>>,
         mapping_context: bool,
         receiver_members: Option<&ReceiverMembers<'_>>,
     ) -> Result<Value> {
+        let inherited_source = inherited.map(|inherited| &**inherited.source);
         // A Mapping may retain the first spelling of a native-unit key, while
         // Pkl identity is its normalized amount. Keep that rule in the shared
         // amendment evaluator rather than selecting a second evaluator from
@@ -699,27 +702,14 @@ impl Evaluator {
         } else {
             Vec::<Name>::new()
         };
-        // With `pkl:ref` in use, `this` of an instance body keeps the class it
-        // is an instance of, so a Reference to it is a Reference to that type.
-        let this_source = (self.refs.active
-            && inherited_source.is_some_and(|source| source.type_identity.is_some()))
-        .then(|| {
-            inherited_source.map(|source| {
-                let mut source = source.clone();
-                source.kind = ObjectKind::Object;
-                Arc::new(source)
-            })
-        })
-        .flatten()
-        // `this` of a `Mapping` has the properties of one, such as `length`,
-        // also while it is being built.
-        .or_else(|| mapping_entries.then(|| Arc::new(super::mapping::mapping_source())));
-        refresh_this_aliases(
-            &mut child_scope,
-            &this_aliases,
-            &all_props,
-            this_source.as_ref(),
-        );
+        // `this` of a generator body is its receiver; any other body's is the
+        // object it builds.
+        let this_source = match receiver_members {
+            Some(members) => Arc::clone(members.source),
+            None => receiver_source(inherited, entries, entry_scopes, scope, mapping_entries),
+        };
+        refresh_this_aliases(&mut child_scope, &this_aliases, &all_props, &this_source);
+        self.receivers.push(Arc::clone(&this_source));
         // Locals run before properties, so a local may initially be unable to
         // read a member of this body. Keep those locals for a later retry as
         // members bind.
@@ -1398,7 +1388,7 @@ impl Evaluator {
             &mut st.child_scope,
             &st.this_aliases,
             &st.all_props,
-            st.this_source.as_ref(),
+            &st.this_source,
         );
         self.retry_failed_locals(cx, st)?;
         Ok(())
@@ -1501,7 +1491,7 @@ impl Evaluator {
                             &mut st.child_scope,
                             &st.this_aliases,
                             &st.all_props,
-                            st.this_source.as_ref(),
+                            &st.this_source,
                         );
                     }
                     Value::List(items) => st.elements.extend(items.iter().cloned()),
@@ -1545,6 +1535,7 @@ impl Evaluator {
                         Some(&ReceiverMembers {
                             own: &st.all_props,
                             failed: &st.deferred_members,
+                            source: &st.this_source,
                             outer: cx.receiver_members,
                         }),
                     )?;
@@ -1594,6 +1585,7 @@ impl Evaluator {
                         Some(&ReceiverMembers {
                             own: &st.all_props,
                             failed: &st.deferred_members,
+                            source: &st.this_source,
                             outer: cx.receiver_members,
                         }),
                     )?;
@@ -1623,6 +1615,7 @@ impl Evaluator {
                         Some(&ReceiverMembers {
                             own: &st.all_props,
                             failed: &st.deferred_members,
+                            source: &st.this_source,
                             outer: cx.receiver_members,
                         }),
                     )?;
@@ -1701,7 +1694,7 @@ impl Evaluator {
             &mut st.child_scope,
             &st.this_aliases,
             &st.all_props,
-            st.this_source.as_ref(),
+            &st.this_source,
         );
         let mut active_scope = scope_for_object_entry(
             entry_index,
@@ -2042,7 +2035,7 @@ impl Evaluator {
                 &mut st.child_scope,
                 &st.this_aliases,
                 &st.all_props,
-                st.this_source.as_ref(),
+                &st.this_source,
             );
             self.retry_failed_locals(cx, st)?;
             return Ok(());
@@ -2123,7 +2116,7 @@ impl Evaluator {
             &mut st.child_scope,
             &st.this_aliases,
             &st.all_props,
-            st.this_source.as_ref(),
+            &st.this_source,
         );
         self.retry_failed_locals(cx, st)?;
 
@@ -2223,7 +2216,7 @@ impl Evaluator {
             &mut st.child_scope,
             &st.this_aliases,
             &st.all_props,
-            st.this_source.as_ref(),
+            &st.this_source,
         );
         self.retry_failed_locals(cx, st)?;
 
@@ -2327,6 +2320,7 @@ impl Evaluator {
                         }
                     }
                 }
+                let mut settled = false;
                 for (entry_index, message) in std::mem::take(&mut st.failed_properties) {
                     // With the retries exhausted, what no body can bind never
                     // will be, and the member keeps that failure too.
@@ -2335,12 +2329,19 @@ impl Evaluator {
                             || self.never_binds(cx, &message))
                     {
                         self.defer_class_member(cx, st, prop, message);
+                        settled = true;
                     } else {
                         st.failed_properties.push((entry_index, message));
                     }
                 }
                 if st.failed_properties.is_empty() {
                     break;
+                }
+                // A member that waited for one kept as failed here reads that
+                // failure now, so it is evaluated again. Each pass settles a
+                // member or ends.
+                if settled {
+                    continue;
                 }
                 return Err(Error::Eval(st.failed_properties[0].1.clone()));
             }
@@ -2438,7 +2439,7 @@ impl Evaluator {
             &mut st.child_scope,
             &st.this_aliases,
             &st.all_props,
-            st.this_source.as_ref(),
+            &st.this_source,
         );
     }
 
@@ -2457,6 +2458,8 @@ impl Evaluator {
         } else {
             st.child_scope.poison(prop.name.clone(), message.clone());
         }
+        // A read of the member raises its failure from now on.
+        st.bound_members.insert(prop.name.clone());
         if has_modifier(&prop.modifiers, Modifier::Local) {
             return;
         }
@@ -2643,7 +2646,7 @@ impl Evaluator {
                 &mut st.child_scope,
                 &st.this_aliases,
                 &st.all_props,
-                st.this_source.as_ref(),
+                &st.this_source,
             );
         }
         Ok(!stale.is_empty())
@@ -2656,7 +2659,7 @@ impl Evaluator {
             &mut st.child_scope,
             &st.this_aliases,
             &st.all_props,
-            st.this_source.as_ref(),
+            &st.this_source,
         );
         for &(ref name, prop, expr, entry_index) in &cx.deferred_lambdas {
             let active_scope = scope_for_object_entry(
@@ -2774,7 +2777,8 @@ struct BodyState<'a> {
     all_props: Arc<ObjectMap>,
     this_aliases: Vec<Name>,
     /// The class `this` is an instance of, while a `pkl:ref` module is in use.
-    this_source: Option<Arc<ObjectSource>>,
+    /// The source `this` carries (see `receiver_source`).
+    this_source: Arc<ObjectSource>,
     /// Locals that failed, possibly because they read a member of this body
     /// not yet bound.
     failed_locals: Vec<usize>,
@@ -2785,6 +2789,9 @@ struct BodyState<'a> {
     deferred_members: IndexMap<Name, PoisonedMember>,
     /// The members a const local may not read.
     non_const_members: HashSet<Name>,
+    /// The members settled in this body: bound to a value, or failed and
+    /// kept as their failure, which a read raises. A read of a member not
+    /// settled yet waits for it.
     bound_members: HashSet<Name>,
     /// The members a retry bound, after the entries that follow them. A lambda
     /// bound before then captured the member as failed.
@@ -3232,16 +3239,66 @@ fn forget_receiver_value(cx: &BodyContext, st: &mut BodyState, name: &str) {
         &mut st.child_scope,
         &st.this_aliases,
         &st.all_props,
-        st.this_source.as_ref(),
+        &st.this_source,
     );
 }
 
 /// The members a generator body's receiver holds so far: those of the object
 /// it is directly in, over those of any generator body enclosing that. The
 /// maps are borrowed rather than merged so nested generators copy nothing.
+/// What a body amends: an object, or the class it makes an instance of.
+#[derive(Clone, Copy)]
+pub(super) struct Inherited<'a> {
+    pub(super) map: &'a Arc<ObjectMap>,
+    pub(super) source: &'a Arc<ObjectSource>,
+}
+
+/// The source `this` carries in a body that is not a generator's: the object
+/// the body builds, as far as it is known before its members are evaluated.
+/// Amending `this` (or a module's `module`) evaluates these entries again with
+/// the amendment, as amending the finished object would, so the amendment is
+/// checked against the same types, keeps the same members hidden and adds no
+/// member a closed object lacks. An object without its source would be taken
+/// for a `Map` or a computed `Dynamic`, which skips all three.
+fn receiver_source(
+    inherited: Option<Inherited<'_>>,
+    entries: &Body,
+    entry_scopes: Option<&[Option<Arc<CapturedScope>>]>,
+    scope: &Scope,
+    mapping_entries: bool,
+) -> Arc<ObjectSource> {
+    let mut source = super::mapping::mapping_source();
+    if !mapping_entries {
+        source.kind = ObjectKind::Object;
+    }
+    source.entries = entries.clone();
+    source.captured = SourceScope::lazy(scope, Vec::new(), Vec::new());
+    source.entry_scopes = entry_scopes.map(<[_]>::to_vec).unwrap_or_default();
+    if let Some(Inherited { map, source: base }) = inherited {
+        source.hidden_members = base.hidden_members.clone();
+        source.is_open = base.is_open;
+        source.module = base.module.clone();
+        source.module_annotations = base.module_annotations.clone();
+        source.mapping_value_types = base.mapping_value_types.clone();
+        if base.kind == ObjectKind::Dynamic && !mapping_entries {
+            source.kind = ObjectKind::Dynamic;
+        }
+        if let Some(base_type) = object_type_metadata(base) {
+            source.type_name = Some(base_type.name);
+            source.type_identity = base_type.identity;
+            source.parent_type_names = base_type.parent_names;
+            source.parent_type_identities = base_type.parent_identities;
+            source.prototype = instance_prototype(map, base);
+        }
+    }
+    Arc::new(source)
+}
+
 pub(super) struct ReceiverMembers<'a> {
     own: &'a ObjectMap,
     failed: &'a IndexMap<Name, PoisonedMember>,
+    /// The source the receiver's `this` carries.
+    source: &'a Arc<ObjectSource>,
     outer: Option<&'a ReceiverMembers<'a>>,
 }
 
@@ -3625,7 +3682,7 @@ fn restore_this_order(cx: &BodyContext, st: &mut BodyState, before: &BodyState) 
             &mut st.child_scope,
             &st.this_aliases,
             &st.all_props,
-            st.this_source.as_ref(),
+            &st.this_source,
         );
     }
 }

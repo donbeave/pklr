@@ -51,6 +51,7 @@ const OPEN: &[&str] = &[
     "gap13_s2_chain_forward",
     "gap13_s2_self_listing_amended",
     "r10_self_amend_twice",
+    "r11_f1_object_self_recursion",
 ];
 
 macro_rules! cases {
@@ -717,6 +718,11 @@ cases!(
     r11_f1_import_get_class,
     r11_f1_class_this,
     r11_f1_class_this_hidden,
+    r11_f1_object_self_amend,
+    r11_f1_module_copy_failed_member,
+    r11_f1_module_copy_output,
+    r11_f1_this_type_class,
+    r11_f1_this_type_dynamic,
     r11_f2_cycle_main_amend,
     r11_f2_cycle_pair_amend,
     r11_f2_cycle_captured,

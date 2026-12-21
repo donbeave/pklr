@@ -249,6 +249,12 @@ pub struct Evaluator {
     /// The open modules whose value an amendment is rebuilding from their
     /// declarations (see `eval_value_amendment`).
     amending_open_modules: Vec<PathBuf>,
+    /// The sources `this` carries in the bodies being evaluated, outermost
+    /// first: the objects still being built.
+    receivers: Vec<Arc<ObjectSource>>,
+    /// The amendment bodies (by address) being applied to an object still
+    /// being built (see `eval_value_amendment`).
+    amending_receivers: Vec<usize>,
     /// Host-provided IO for files, environment, HTTP, packages, and globs.
     capabilities: Box<dyn EvalCapabilities>,
     /// Set from another thread to stop the evaluation (see

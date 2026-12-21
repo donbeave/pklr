@@ -1,0 +1,5 @@
+// The module renders `output.value`, so a failed member of the module's own
+// values is not read.
+x: Int = 1
+res3: module = (this) { x = 2 }
+output { value = new Dynamic { y = res3.x } }

@@ -1,0 +1,5 @@
+obj {
+  lim = 10
+  y = lim
+  bad = (this) { lim = 3 }.y
+}

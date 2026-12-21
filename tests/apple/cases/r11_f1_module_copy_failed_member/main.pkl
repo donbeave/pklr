@@ -1,0 +1,8 @@
+// The copy `(this) { ... }` makes of the module amends itself again in its
+// own `res3`, which fails there. Its `y` reads that member: the failure is
+// kept in the copy, and only a read of it raises it.
+x: Int = 1
+hidden res3: module = (this) { x = 2 }
+y = res3.x
+res6 = fun(this)[0].x
+function fun(m: module): List<module> = List((m) { x = 3 })

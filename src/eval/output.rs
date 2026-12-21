@@ -920,26 +920,36 @@ impl Evaluator {
         (kind, renderer.clone())
     }
 
-    /// The first rendered failed member of the module's values that no output
-    /// converter replaces. A converter may replace a value whose member failed,
-    /// so only the failures it leaves are reported. A path converter cannot be
+    /// The first rendered failed member of what the module renders that no
+    /// output converter replaces: the module's values, or the value its
+    /// `output` sets in their place, which leaves the module's own members
+    /// unread. A converter may replace a value whose member failed, so only
+    /// the failures it leaves are reported. A path converter cannot be
     /// matched here and leaves the check to the render.
     #[cfg(feature = "native-io")]
-    pub(super) fn unconverted_module_failure(&self, members: &ObjectMap) -> Option<String> {
+    pub(super) fn unconverted_module_failure(&self, module: &Arc<ObjectMap>) -> Option<String> {
         let (_, renderer) = self.output_renderer(RendererKind::Json);
         let converters = renderer_converters(&renderer).ok()?;
         if converters.has_paths() {
             return None;
         }
-        members
+        let (rendered, kind) = self.output_value(Value::Object(Arc::clone(module), None));
+        if !matches!(&rendered, Value::Object(map, _) if Arc::ptr_eq(map, module)) {
+            return unconverted_member_failure(&rendered, kind, &converters).map(str::to_string);
+        }
+        module
             .values()
             .find_map(|value| unconverted_member_failure(value, None, &converters))
             .map(str::to_string)
     }
 
     #[cfg(not(feature = "native-io"))]
-    pub(super) fn unconverted_module_failure(&self, members: &ObjectMap) -> Option<String> {
-        members
+    pub(super) fn unconverted_module_failure(&self, module: &Arc<ObjectMap>) -> Option<String> {
+        let (rendered, _) = self.output_value(Value::Object(Arc::clone(module), None));
+        if !matches!(&rendered, Value::Object(map, _) if Arc::ptr_eq(map, module)) {
+            return super::members::rendered_member_failure(&rendered).map(str::to_string);
+        }
+        module
             .values()
             .find_map(super::members::rendered_member_failure)
             .map(str::to_string)

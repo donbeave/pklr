@@ -1762,6 +1762,27 @@ pub(super) fn value_is_class_type(val: &Value, name: &str, scope: &Scope) -> Opt
             _ => false,
         });
     }
+    // `this` is the type of the object the type is written in: its class, or
+    // for an object of no class the kind of object it is.
+    if expected_name == "this" {
+        return match scope.get("this") {
+            Some(Value::Object(_, Some(receiver))) if receiver.is_module() => {
+                value_is_class_type(val, "module", scope)
+            }
+            Some(Value::Object(_, Some(receiver))) => Some(match &receiver.type_identity {
+                Some(identity) => matches!(val, Value::Object(_, Some(source))
+                    if source.kind != ObjectKind::Class
+                        && (source.type_identity.as_ref() == Some(identity)
+                            || source.parent_type_identities.contains(identity))),
+                None if receiver.kind == ObjectKind::Mapping => {
+                    value_is_type(val, &crate::parser::TypeExpr::Named("Mapping".into()))
+                }
+                None => value_is_type(val, &crate::parser::TypeExpr::Named("Dynamic".into())),
+            }),
+            Some(Value::List(list)) => Some(matches!(val, Value::List(items) if items.kind() == list.kind())),
+            _ => None,
+        };
+    }
     let Some(Value::Object(_, Some(expected_source))) = resolve_dotted(scope, expected_name) else {
         return None;
     };

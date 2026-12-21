@@ -177,6 +177,8 @@ impl Evaluator {
             narrowed_modules: HashSet::default(),
             open_modules: Vec::new(),
             amending_open_modules: Vec::new(),
+            receivers: Vec::new(),
+            amending_receivers: Vec::new(),
             capabilities: Box::new(capabilities),
             cancel: None,
             #[cfg(feature = "package-zip")]
@@ -425,6 +427,8 @@ impl Evaluator {
         self.narrowed_modules.clear();
         self.open_modules.clear();
         self.amending_open_modules.clear();
+        self.receivers.clear();
+        self.amending_receivers.clear();
         self.converters.clear();
         self.output_props.clear();
         self.module_output = None;

@@ -197,8 +197,8 @@ impl Evaluator {
         let mut child_receiver_scope = child_scope.clone();
         child_receiver_scope.receiver_entries = Some(body.clone());
         child_receiver_scope.receiver_list_base = None;
-        let parent_source = match &parent_val {
-            Some(Value::Object(_, Some(parent))) => Some(Arc::clone(parent)),
+        let parent = match &parent_val {
+            Some(Value::Object(map, Some(source))) => Some(Inherited { map, source }),
             _ => None,
         };
         self.class_template_bodies.push(Arc::as_ptr(body) as usize);
@@ -207,7 +207,7 @@ impl Evaluator {
             &child_receiver_scope,
             depth + 1,
             None,
-            parent_source.as_deref(),
+            parent,
             Some(&inherited_non_const),
             false,
             None,

@@ -235,10 +235,7 @@ impl Evaluator {
                 listing_bound.push((prop.name.clone(), declaring));
             }
         }
-        let prototype = base_source.prototype.clone().or_else(|| {
-            (base_source.kind == ObjectKind::Class)
-                .then(|| Value::Object(Arc::clone(base_map), Some(Arc::clone(base_source))))
-        });
+        let prototype = instance_prototype(base_map, base_source);
         let rewritten_overlay = prototype.as_ref().and_then(|prototype| {
             self.amend_prototype_members(prototype, overlay_entries, &mut amendment_scope)
         });
@@ -655,7 +652,10 @@ impl Evaluator {
             &eval_scope,
             depth + 1,
             Some(&merged_entry_scopes),
-            Some(base_source),
+            Some(Inherited {
+                map: base_map,
+                source: base_source,
+            }),
             None,
             false,
             None,
@@ -1463,7 +1463,44 @@ impl Evaluator {
         self.eval_value_amendment(base, overlay_entries, scope, depth)
     }
 
+    /// `base` amended by `overlay_entries`.
+    ///
+    /// Amending an object still being built, such as `(this) { ... }` in its
+    /// own body, evaluates every member of the copy, the one that amends it
+    /// included. Pkl reads the copy's members lazily; here that member amends
+    /// the copy again, which is a cycle and fails that member of the copy.
     pub(super) fn eval_value_amendment(
+        &mut self,
+        base: Value,
+        overlay_entries: &Body,
+        scope: &Scope,
+        depth: usize,
+    ) -> Result<Value> {
+        let amends_receiver = match &base {
+            Value::Object(_, Some(source)) => {
+                source.module_path.is_some()
+                    || self.receivers.iter().any(|receiver| Arc::ptr_eq(receiver, source))
+            }
+            _ => false,
+        };
+        if !amends_receiver {
+            return self.amend_value(base, overlay_entries, scope, depth);
+        }
+        let overlay = Arc::as_ptr(overlay_entries) as usize;
+        if self.amending_receivers.contains(&overlay) {
+            return Err(Error::Eval(
+                "Circular reference: an amendment of an object still being built is \
+                 evaluated again within itself."
+                    .into(),
+            ));
+        }
+        self.amending_receivers.push(overlay);
+        let result = self.amend_value(base, overlay_entries, scope, depth);
+        self.amending_receivers.pop();
+        result
+    }
+
+    fn amend_value(
         &mut self,
         base: Value,
         overlay_entries: &Body,
@@ -2945,6 +2982,18 @@ pub(super) fn amended_function(arity: usize, function: Value, body: &Body, scope
         )),
         Arc::new(captured),
     )
+}
+
+/// The class an instance of `base_source` amends members of: the one it is an
+/// instance of already, or `base_source` itself when it is a class.
+pub(super) fn instance_prototype(
+    base_map: &Arc<ObjectMap>,
+    base_source: &Arc<ObjectSource>,
+) -> Option<Value> {
+    base_source.prototype.clone().or_else(|| {
+        (base_source.kind == ObjectKind::Class)
+            .then(|| Value::Object(Arc::clone(base_map), Some(Arc::clone(base_source))))
+    })
 }
 
 /// The object that declares the type of the property `name` of `base_source`,
