@@ -866,9 +866,7 @@ impl Evaluator {
                 Ok(Some(Value::Object(Arc::new(result), None)))
             }
             // A `Dynamic`'s elements, which it has besides its members.
-            (Value::Object(_, Some(source)), "toList")
-                if source.kind.dynamic_as_object() == ObjectKind::Object
-                    && source.type_name.is_none() =>
+            (Value::Object(_, Some(source)), "toList") if source.is_dynamic() =>
             {
                 Ok(Some(Value::List(source.elements.clone().into())))
             }
@@ -908,9 +906,7 @@ impl Evaluator {
             }
             // `Dynamic.length()` counts its elements.
             (Value::Object(_, Some(source)), "length")
-                if args.is_empty()
-                    && source.kind.dynamic_as_object() == ObjectKind::Object
-                    && source.type_name.is_none() =>
+                if args.is_empty() && source.is_dynamic() =>
             {
                 Ok(Some(Value::Int(source.elements.len() as i64)))
             }

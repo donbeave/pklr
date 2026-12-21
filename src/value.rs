@@ -473,6 +473,14 @@ pub(crate) struct PoisonedMember {
 }
 
 impl ObjectSource {
+    /// Whether the object is a `Dynamic`: not a class instance, a module, a
+    /// `Mapping` or a `Listing`.
+    pub(crate) fn is_dynamic(&self) -> bool {
+        self.type_name.is_none()
+            && !self.is_module
+            && self.kind.dynamic_as_object() == ObjectKind::Object
+    }
+
     /// The object's original body entries.
     pub fn entries(&self) -> &[crate::parser::Entry] {
         &self.entries

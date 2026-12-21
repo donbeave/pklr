@@ -1993,11 +1993,9 @@ pub(super) fn values_eq(a: &Value, b: &Value) -> bool {
             if list.kind() == ListKind::Dynamic && list.is_empty() =>
         {
             map.is_empty()
-                && source.as_deref().is_some_and(|source| {
-                    source.kind.dynamic_as_object() == ObjectKind::Object
-                        && source.type_name.is_none()
-                        && source.elements.is_empty()
-                })
+                && source
+                    .as_deref()
+                    .is_some_and(|source| source.is_dynamic() && source.elements.is_empty())
         }
         (Value::Lambda(_, a_body, a_captured), Value::Lambda(_, b_body, b_captured)) => {
             Arc::ptr_eq(a_body, b_body) && Arc::ptr_eq(a_captured, b_captured)

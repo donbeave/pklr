@@ -298,11 +298,7 @@ fn member_names<'a>((map, source): (&'a ObjectMap, Option<&'a ObjectSource>)) ->
 /// Whether an object is a `Dynamic`, and not a class instance, a module or a
 /// `Mapping`.
 fn is_untyped_dynamic(source: Option<&ObjectSource>) -> bool {
-    source.is_some_and(|source| {
-        source.type_name.is_none()
-            && !source.is_module
-            && source.kind.dynamic_as_object() == ObjectKind::Object
-    })
+    source.is_some_and(ObjectSource::is_dynamic)
 }
 
 /// The first failed member anywhere inside `value`. A collection met again
