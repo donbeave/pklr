@@ -12,17 +12,32 @@ branch goes away when an upstream release has them.
 2. `new` on a union type alias without a `*` default is refused, as Pkl
    refuses it.
 
+3. Fixes for faults of v7.0.1 that Apple pkl 0.33.1 does not have. Each is its
+   own commit with a case under `tests/apple/cases/`, compared with the output
+   of Apple pkl 0.33.1 by `tests/apple_compare.rs`:
+   - a `local` of a base module or object is bound again to the amender's
+     values (`LocalBinding::Late`);
+   - a type constraint of an inherited property is checked on an override, and
+     a constraint is read in the scope where it was written, for aliases and
+     for class properties;
+   - a class method is found inside a lambda in a property; an amended
+     property that reads the module's own import is bound through an import;
+   - a class keeps its parent from an imported module; a `local function` can
+     call itself; an untyped `new` argument takes its parameter's type;
+   - evaluation speed: one large-stack run instead of two, Int indexing of a
+     list without a storage key, a lambda call shares the caller's `this`.
+
 ## Known faults that are not fixed here
 
-- A `local` property or function reads the value from before an amendment.
-  With a default the output is wrong without an error.
-  Reported upstream: https://github.com/jdx/pklr/issues/570
-  Until it is fixed, do not use `local` for anything that reads an amendable
-  property: use `hidden` for a property and a plain `function` for a function.
+Each has a case directory under `tests/apple/cases/` that is not listed in
+`tests/apple_compare.rs`; `reviews/result.md` of the ChainArgos pklr area
+describes them.
 
-- A type constraint is not checked when a child module overrides an inherited
-  property: `v: Int(this <= 10) = 0`, then `v = 20`, evaluates.
+- `gap03_*`: an amended module whose base reads a member the amender
+  overrides through `super`, a local or a method of the same name.
+- `gap02_lambda_before_method`, `gap07_mutual`, `gap08_type_any`: a lambda
+  that calls a method of its class before the property; mutually recursive
+  local functions; `Any` as a parameter type.
+- `gap01_module_member_in_amended_object`, `gap01_typed_object_local`.
 
-A fix is on the branch `ruxel/gap1-local-late-binding` and is not carried
-here: it changes 11 files (+320/-91) and a public type, and fixing this fault
-alone does not make the affected configurations evaluate.
+Reported upstream: https://github.com/jdx/pklr/issues/570 (the `local` fault).
