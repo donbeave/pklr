@@ -2653,10 +2653,23 @@ pub(super) fn compose_amended_object(
         return prop.clone();
     }
     let type_ann = prop.type_ann.clone().or_else(|| inherited.type_ann.clone());
-    let base = if type_ann.is_none() {
-        without_overridden_members(base, body)
-    } else {
-        base.clone()
+    let base = match &type_ann {
+        None => without_overridden_members(base, body),
+        // The untyped `new { ... }` of an extending module's replacement is
+        // an instance of the declared type, which the body then amends: built
+        // as a `Dynamic` the members it did not write would follow the
+        // amendment's in the object, not stand where the class declares them.
+        Some(ty)
+            if parser::has_untyped_result_new(base)
+                && super::types::inferred_new_type(ty, scope, 0).is_ok() =>
+        {
+            let mut typed = base.clone();
+            parser::rewrite_untyped_result_new(&mut typed, &mut |entries| {
+                Expr::InferredNew(ty.clone(), entries)
+            });
+            typed
+        }
+        Some(_) => base.clone(),
     };
     let overlay = with_template_locals(locals, prop, Expr::ObjectBody(body.clone()));
     // The type arguments of `new Listing<T> { ... }` keep checking the original

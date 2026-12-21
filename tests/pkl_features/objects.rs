@@ -10856,3 +10856,26 @@ fn a_marked_nullable_type_stays_apart_from_a_quoted_alias_of_that_spelling() {
         3
     );
 }
+
+/// An instance an extending module assigns with `x = new { ... }` keeps the
+/// order its class declares its members in when a later module amends it.
+fn eval_text_files(tag: &str, files: &[(&str, &str)]) -> String {
+    let temp = TestTempDir::new(&format!("pklr_test_member_order_{tag}"));
+    for (name, source) in files {
+        std::fs::write(temp.path().join(name), source).unwrap();
+    }
+    pklr::eval_to_text(&temp.path().join("main.pkl")).unwrap()
+}
+
+#[test]
+fn an_amended_replacing_instance_keeps_the_class_member_order() {
+    let a =
+        "open module a\nclass Foo { a: Int = 1; b: Int = 2; c: Int = 3 }\nf: Foo = new { a = 5 }\n";
+    let b = "extends \"a.pkl\"\nf = new { b = 7 }\n";
+    let main = "amends \"b.pkl\"\nf { c = 9; a = 8 }\n";
+    let text = eval_text_files("chain", &[("a.pkl", a), ("b.pkl", b), ("main.pkl", main)]);
+    assert_eq!(text, "f {\n  a = 8\n  b = 7\n  c = 9\n}\n");
+    let main = "amends \"b.pkl\"\nf { a = 3 }\n";
+    let text = eval_text_files("one", &[("a.pkl", a), ("b.pkl", b), ("main.pkl", main)]);
+    assert_eq!(text, "f {\n  a = 3\n  b = 7\n  c = 3\n}\n");
+}
