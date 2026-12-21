@@ -2155,7 +2155,9 @@ pub(super) fn module_local_bindings(
         .collect();
     if !pending.is_empty() {
         let types = Arc::new(local_types(module, scope));
-        bindings.extend(late_bindings(pending, &types));
+        bindings.extend(late_bindings(pending, &types, |name| {
+            scope.get(name).cloned()
+        }));
     }
     bindings
 }
@@ -2179,7 +2181,7 @@ pub(super) fn redeclared_local_bindings<'a>(
     }
     // What the base's scope already holds of its own types needs no carrying.
     let types = Arc::new(LocalTypes::default());
-    bindings.extend(late_bindings(late, &types));
+    bindings.extend(late_bindings(late, &types, |name| scope.get(name).cloned()));
     bindings
 }
 
@@ -2200,14 +2202,17 @@ pub(super) fn member_binding(name: &Name) -> (Name, LocalBinding) {
         body: None,
         is_method: false,
     };
-    let late = LateLocal::new(Arc::new(member), Arc::new(LocalTypes::default()));
+    let late = LateLocal::new(Arc::new(member), Arc::new(LocalTypes::default()), None);
     (name.clone(), LocalBinding::Late(Arc::new(late)))
 }
 
 /// `pending`, bound by their expressions, each after the ones it reads.
+/// `lookup` finds the values the members had where they were declared, which
+/// is what each expression came to for the values it read there.
 fn late_bindings(
     mut pending: Vec<(Arc<Property>, HashSet<Name>)>,
     types: &Arc<LocalTypes>,
+    lookup: impl Fn(&str) -> Option<Value>,
 ) -> Vec<(Name, LocalBinding)> {
     let mut bindings = Vec::new();
     while !pending.is_empty() {
@@ -2220,8 +2225,29 @@ fn late_bindings(
                     .any(|(other, _)| other.name != prop.name && reads.contains(&other.name))
             })
             .unwrap_or(0);
-        let (prop, _) = pending.remove(next);
-        let late = LateLocal::new(prop.clone(), Arc::clone(types));
+        let (prop, refs) = pending.remove(next);
+        // Read through `this`, `module` or a method, it is no function of
+        // the names it mentions.
+        let reads: Option<Arc<[Name]>> = (!refs
+            .iter()
+            .any(|read| matches!(&**read, "this" | "module") || &**read == DYNAMIC_SIBLING_REF))
+        .then(|| {
+            let mut names: Vec<Name> = refs
+                .iter()
+                .filter(|read| **read != prop.name)
+                .cloned()
+                .collect();
+            names.sort();
+            names.into()
+        });
+        let late = LateLocal::new(Arc::clone(&prop), Arc::clone(types), reads);
+        if let (Some(reads), Some(value)) = (&late.reads, lookup(&prop.name)) {
+            let inputs: LateInputs = reads
+                .iter()
+                .filter_map(|name| Some((name.clone(), lookup(name)?)))
+                .collect();
+            late.remember(inputs, value);
+        }
         bindings.push((prop.name.clone(), LocalBinding::Late(Arc::new(late))));
     }
     bindings

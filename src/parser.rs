@@ -18,7 +18,7 @@ pub use ast::{
     UnOp, WhenGenerator,
 };
 pub(crate) use ast::{
-    BodylessMethod, Declaration, LateLocal, LocalTypes, MethodSignature, SourcePos,
+    BodylessMethod, Declaration, LateInputs, LateLocal, LocalTypes, MethodSignature, SourcePos,
 };
 pub(crate) use ast::{
     calls_itself, checked_param_types, has_untyped_result_new, infer_method_return_new,

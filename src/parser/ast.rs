@@ -584,12 +584,62 @@ pub struct LateLocal {
     /// The `local` type aliases and classes its expression and type may name,
     /// which the module evaluating the binding cannot see.
     pub(crate) types: std::sync::Arc<LocalTypes>,
+    /// The names its expression reads, whose values decide its value. `None`
+    /// when it reads members some other way (`this`, `module`, a method), so
+    /// its value is never reused.
+    pub(crate) reads: Option<std::sync::Arc<[std::sync::Arc<str>]>>,
+    /// Values it has had, with the values of `reads` they were computed from.
+    memo: std::sync::Mutex<Vec<(LateInputs, crate::value::Value)>>,
 }
 
+/// The values of the names a late local reads, in the order of its `reads`
+/// that are bound where it is evaluated.
+pub(crate) type LateInputs = Vec<(std::sync::Arc<str>, crate::value::Value)>;
+
 impl LateLocal {
-    pub(crate) fn new(prop: std::sync::Arc<Property>, types: std::sync::Arc<LocalTypes>) -> Self {
-        Self { prop, types }
+    /// The most values a late local keeps: one per amendment it is read in.
+    const MEMO: usize = 4;
+
+    pub(crate) fn new(
+        prop: std::sync::Arc<Property>,
+        types: std::sync::Arc<LocalTypes>,
+        reads: Option<std::sync::Arc<[std::sync::Arc<str>]>>,
+    ) -> Self {
+        Self {
+            prop,
+            types,
+            reads,
+            memo: std::sync::Mutex::default(),
+        }
     }
+
+    /// The value this local had when its inputs were `inputs`, if it is
+    /// known: the expression is a function of them alone.
+    pub(crate) fn recall(&self, inputs: &LateInputs) -> Option<crate::value::Value> {
+        let memo = self.memo.lock().ok()?;
+        memo.iter()
+            .find(|(known, _)| same_inputs(known, inputs))
+            .map(|(_, value)| value.clone())
+    }
+
+    /// Keep `value` as what this local is for `inputs`.
+    pub(crate) fn remember(&self, inputs: LateInputs, value: crate::value::Value) {
+        let Ok(mut memo) = self.memo.lock() else {
+            return;
+        };
+        if memo.len() == Self::MEMO {
+            memo.remove(0);
+        }
+        memo.push((inputs, value));
+    }
+}
+
+fn same_inputs(known: &LateInputs, inputs: &LateInputs) -> bool {
+    known.len() == inputs.len()
+        && known
+            .iter()
+            .zip(inputs)
+            .all(|((name_a, a), (name_b, b))| name_a == name_b && a.same_as(b))
 }
 
 /// The `local` type aliases and classes of a module, as its saved scope held

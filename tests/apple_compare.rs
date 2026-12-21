@@ -58,6 +58,7 @@ cases!(
     gap01_late_local_class,
     gap01_late_mixin,
     gap01_late_module_field,
+    gap01_late_unamended_member,
     gap01_local_function,
     gap01_local_property,
     gap01_no_default,

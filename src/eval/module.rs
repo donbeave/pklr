@@ -2214,10 +2214,26 @@ impl Evaluator {
                 }
                 bound_types = Arc::clone(&late.types);
             }
+            // What it came to for the values it reads is what it is again.
+            let inputs: Option<LateInputs> = late.reads.as_ref().map(|reads| {
+                reads
+                    .iter()
+                    .filter_map(|read| Some((read.clone(), template_scope.get(read)?.clone())))
+                    .collect()
+            });
+            if let Some(value) = inputs.as_ref().and_then(|inputs| late.recall(inputs)) {
+                template_scope.set(name, value);
+                continue;
+            }
             let result = self.eval_local_value(&late.prop, expr, &template_scope, depth + 1);
             // A failure surfaces only where the member is read.
             match result {
-                Ok(value) => template_scope.set(name, value),
+                Ok(value) => {
+                    if let Some(inputs) = inputs {
+                        late.remember(inputs, value.clone());
+                    }
+                    template_scope.set(name, value);
+                }
                 Err(Error::Eval(message)) => template_scope.poison(name.clone(), message),
                 Err(error) => return Err(error),
             }

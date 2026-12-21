@@ -1,0 +1,8 @@
+a = "a"
+b = "b"
+local ca = a
+local cb = b
+local both = ca + cb
+ra = ca
+rb = cb
+rboth = both

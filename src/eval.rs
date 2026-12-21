@@ -11,8 +11,8 @@ use crate::capabilities::EvalCapabilities;
 use crate::error::{Error, Result};
 use crate::lexer;
 use crate::parser::{
-    self, BinOp, Body, Entry, Expr, LateLocal, LocalBinding, LocalBindings, LocalTypes, Modifier,
-    Module, Property, StringInterpPart, UnOp,
+    self, BinOp, Body, Entry, Expr, LateInputs, LateLocal, LocalBinding, LocalBindings, LocalTypes,
+    Modifier, Module, Property, StringInterpPart, UnOp,
 };
 use crate::value::{
     CapturedScope, ListKind, ListValue, NameSet, ObjectKind, ObjectMap, ObjectSource,

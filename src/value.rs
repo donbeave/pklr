@@ -595,6 +595,11 @@ impl PartialEq for ListValue {
 }
 
 impl ListValue {
+    /// Whether `other` is this very list: the same items, of the same kind.
+    pub(crate) fn same_as(&self, other: &ListValue) -> bool {
+        Arc::ptr_eq(&self.items, &other.items) && self.kind == other.kind
+    }
+
     /// The address of the shared items, to recognise a list met twice.
     pub(crate) fn storage_addr(&self) -> usize {
         Arc::as_ptr(&self.items) as *const () as usize
@@ -792,6 +797,41 @@ pub enum Value {
     /// and raised by the read, or by anything that reads every member. Never
     /// the result of an expression.
     Failed(Arc<str>),
+}
+
+impl Value {
+    /// Whether `other` is certainly the same value as this one. A value that
+    /// is only equal is not enough for an object, a list or a lambda: those
+    /// count when they are the same allocation.
+    pub(crate) fn same_as(&self, other: &Value) -> bool {
+        match (self, other) {
+            (Value::Null, Value::Null) => true,
+            (Value::Bool(a), Value::Bool(b)) => a == b,
+            (Value::Int(a), Value::Int(b)) => a == b,
+            (Value::Float(a), Value::Float(b)) => a.to_bits() == b.to_bits(),
+            (Value::String(a), Value::String(b)) => Arc::ptr_eq(a, b) || a == b,
+            (Value::Object(a, source_a), Value::Object(b, source_b)) => {
+                Arc::ptr_eq(a, b)
+                    && match (source_a, source_b) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                        _ => false,
+                    }
+            }
+            (Value::List(a), Value::List(b)) => a.same_as(b),
+            (
+                Value::Lambda(params_a, body_a, scope_a),
+                Value::Lambda(params_b, body_b, scope_b),
+            ) => {
+                Arc::ptr_eq(params_a, params_b)
+                    && Arc::ptr_eq(body_a, body_b)
+                    && Arc::ptr_eq(scope_a, scope_b)
+            }
+            (Value::Regex(a), Value::Regex(b)) => Arc::ptr_eq(a, b),
+            (Value::Failed(a), Value::Failed(b)) => a == b,
+            _ => false,
+        }
+    }
 }
 
 /// The unit of a [`Duration`], smallest first.
