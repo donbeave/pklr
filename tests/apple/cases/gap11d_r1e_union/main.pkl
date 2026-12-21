@@ -1,0 +1,2 @@
+extends "base.pkl"
+x = new { a = 2 }

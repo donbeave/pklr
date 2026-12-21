@@ -710,15 +710,18 @@ impl Evaluator {
         roots
     }
 
-    /// Give each property an amending module redefines without a type the
-    /// inherited declaration's type. An amending module may not repeat a
-    /// non-local annotation, but it still inherits its type and its default
-    /// when assigning an untyped `new`.
+    /// Give each property an amending or extending module redefines without
+    /// a type the inherited declaration's type. Such a module may not repeat
+    /// a non-local annotation, but it still inherits its type when assigning
+    /// an untyped `new`. Only an `amends` module also inherits the default:
+    /// an extending module's `x = new { ... }` replaces it, and only the body
+    /// form `x { ... }` amends it.
     pub(super) fn inherit_module_property_types(
         &self,
         body: &Body,
         inherited: &[Arc<Property>],
         child_scope: &mut Scope,
+        amends: bool,
     ) -> Option<Body> {
         let parent_type = |name: &str| {
             inherited.iter().rev().find_map(|prop| {
@@ -753,7 +756,8 @@ impl Evaluator {
             };
             let mut prop = (**prop).clone();
             prop.type_ann = Some(ty.clone());
-            if let Some(expr) = &mut prop.value
+            if amends
+                && let Some(expr) = &mut prop.value
                 && parser::has_untyped_result_new(expr)
                 && !type_is_any(ty)
                 && let Some(default) = child_scope

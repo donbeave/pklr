@@ -1,0 +1,3 @@
+open module base
+class Server { host: String = "h"; port: Int = 1 }
+srv: Server = new { host = "a" }

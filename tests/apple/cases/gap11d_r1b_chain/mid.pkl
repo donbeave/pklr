@@ -1,0 +1,3 @@
+open module mid
+extends "base.pkl"
+xs = new { 2 }

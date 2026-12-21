@@ -1,0 +1,4 @@
+open module base
+class Foo { a: Int }
+class Bar { b: Int }
+x: Foo | Bar = new Foo { a = 1 }

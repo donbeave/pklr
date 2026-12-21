@@ -1,0 +1,2 @@
+extends "base.pkl"
+xs { 3 }

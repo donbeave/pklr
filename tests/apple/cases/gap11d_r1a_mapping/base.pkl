@@ -1,0 +1,2 @@
+open module base
+tags: Mapping<String, Int> = new { ["a"] = 1 }

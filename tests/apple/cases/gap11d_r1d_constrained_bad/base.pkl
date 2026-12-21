@@ -1,0 +1,2 @@
+open module base
+xs: Listing<Int>(length > 1) = new { 1; 2 }

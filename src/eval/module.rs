@@ -1041,10 +1041,11 @@ impl Evaluator {
                 }
             }
         }
-        // An amending module cannot repeat a non-local property's type
-        // annotation. Keep the inherited declaration on its replacement so
-        // an untyped `new` continues to amend the base property's default
-        // rather than constructing a Dynamic object. This is the module
+        // An amending or extending module cannot repeat a non-local
+        // property's type annotation. Keep the inherited declaration on its
+        // replacement so an untyped `new` is built as that type rather than
+        // as a Dynamic object. An amending module's untyped `new` also
+        // continues to amend the base property's default. This is the module
         // counterpart of `inherit_property_types` for classes.
         let typed_body = module
             .amends
@@ -1055,6 +1056,7 @@ impl Evaluator {
                     &module.body,
                     &late_inherited_properties,
                     &mut scope,
+                    module.amends.is_some(),
                 )
             });
         let body = typed_body.as_ref().unwrap_or(&module.body);

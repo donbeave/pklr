@@ -1,0 +1,2 @@
+extends "base.pkl"
+tags = if (true) new { ["b"] = 2 } else new {}
