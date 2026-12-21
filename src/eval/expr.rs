@@ -784,6 +784,12 @@ impl Evaluator {
                 if let Some(result) = stdlib::index(&obj, &key) {
                     return result;
                 }
+                // An Int key needs no storage key, which costs three strings.
+                if let (Value::List(items), Value::Int(index)) = (&obj, &key)
+                    && items.kind() != ListKind::Set
+                {
+                    return list_element(items, *index);
+                }
                 let key_str = value_to_key(&key)?;
                 match obj {
                     Value::Object(map, source) => {
@@ -820,25 +826,7 @@ impl Evaluator {
                             })
                     }
                     Value::List(items) if items.kind() != ListKind::Set => match key {
-                        Value::Int(index) => usize::try_from(index)
-                            .ok()
-                            .and_then(|index| items.get(index))
-                            .cloned()
-                            .ok_or_else(|| {
-                                let message = format!(
-                                    "Element index `{}` is out of range `0`..`{}`.",
-                                    group_digits(index),
-                                    items.len() as i64 - 1
-                                );
-                                if items.kind() == ListKind::List {
-                                    stdlib::error_with_values(
-                                        message,
-                                        &[("Collection", &Value::List(items.clone()))],
-                                    )
-                                } else {
-                                    Error::Eval(message)
-                                }
-                            }),
+                        Value::Int(index) => list_element(&items, index),
                         _ => Err(stdlib::operator_not_defined(
                             "[]",
                             &Value::List(items.clone()),
@@ -1727,4 +1715,24 @@ fn captures_this_under_a_name(captured: &ScopeMap) -> bool {
     captured.iter().any(|(name, value)| {
         &**name != "this" && matches!(value, Value::List(list) if list.shares_items(this))
     })
+}
+
+/// `items[index]` of a List, Listing or Dynamic.
+fn list_element(items: &ListValue, index: i64) -> Result<Value> {
+    usize::try_from(index)
+        .ok()
+        .and_then(|index| items.get(index))
+        .cloned()
+        .ok_or_else(|| {
+            let message = format!(
+                "Element index `{}` is out of range `0`..`{}`.",
+                group_digits(index),
+                items.len() as i64 - 1
+            );
+            if items.kind() == ListKind::List {
+                stdlib::error_with_values(message, &[("Collection", &Value::List(items.clone()))])
+            } else {
+                Error::Eval(message)
+            }
+        })
 }
