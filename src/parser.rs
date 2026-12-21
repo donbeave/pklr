@@ -14,11 +14,11 @@ mod validate;
 pub use ast::BaseForm;
 pub use ast::{
     Annotation, BinOp, Body, ConstraintHome, Entry, Expr, ForGenerator, GenericAlias, Import,
-    LocalBinding, LocalBindings, Modifier, Module, Property, StringInterpPart, TraceSite, TypeExpr,
-    UnOp, WhenGenerator,
+    LateLocal, LocalBinding, LocalBindings, Modifier, Module, Property, StringInterpPart,
+    TraceSite, TypeExpr, UnOp, WhenGenerator,
 };
 pub(crate) use ast::{
-    BodylessMethod, Declaration, LateInputs, LateLocal, LocalTypes, MethodSignature, SourcePos,
+    BodylessMethod, Declaration, LateInputs, LocalTypes, MethodSignature, SourcePos,
 };
 pub(crate) use ast::{
     calls_itself, checked_param_types, has_untyped_result_new, infer_method_return_new,
