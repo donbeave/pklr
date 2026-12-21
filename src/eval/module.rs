@@ -1512,6 +1512,7 @@ impl Evaluator {
         let exported_types = self.exported_types(module, path);
         let local_names = module_local_names(module);
         self.layered_scopes.remove(path);
+        self.constraint_homes.clear();
         // A module's namespace is its canonical path, which need not be the
         // path it was loaded with: record which key it is saved under.
         if let Some(namespace) = &scope.type_namespace

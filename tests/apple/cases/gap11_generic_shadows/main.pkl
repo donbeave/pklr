@@ -1,0 +1,5 @@
+import "base.pkl"
+x = new base.C {
+  local isEmpty = false
+  l = List()
+}

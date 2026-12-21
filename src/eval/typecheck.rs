@@ -3,7 +3,7 @@
 use super::reference::names_reference_class;
 use super::render::display_value;
 use super::*;
-use crate::parser::{BaseForm, TypeExpr};
+use crate::parser::{BaseForm, ConstraintHome, TypeExpr};
 
 impl Evaluator {
     /// The scope a loaded module's own names resolve in (its type aliases,
@@ -18,7 +18,13 @@ impl Evaluator {
             keys.into_iter()
                 .find(|key| self.module_type_namespace(key) == identity)?
         };
-        let snapshot = self.module_scopes.get(&key)?;
+        self.saved_type_scope(&key, identity)
+    }
+
+    /// The scope the module saved under `key` resolves its own names in, for
+    /// the module with the given identity.
+    fn saved_type_scope(&self, key: &Path, identity: &str) -> Option<Scope> {
+        let snapshot = self.module_scopes.get(key)?;
         let mut scope = Scope {
             type_namespace: Some(identity.to_string()),
             ..Scope::default()
@@ -28,6 +34,47 @@ impl Evaluator {
         for (name, identity) in &snapshot.module_identities {
             scope.set_module_identity(name.clone(), identity.clone());
         }
+        Some(scope)
+    }
+
+    /// The scope the constraint of an alias the module `module` declares
+    /// resolves its names in: that module's own, whatever the scope of the
+    /// value being checked binds. A generic alias's constraint also names the
+    /// aliases its parameters stand for, which the check binds in `site`.
+    /// `None` when the constraint resolves in `site` itself: it is written
+    /// where it is checked, or its module has no saved scope (it is still
+    /// being evaluated, or the source has no module of its own).
+    fn constraint_home_scope(&mut self, home: &ConstraintHome, site: &Scope) -> Option<Scope> {
+        let ConstraintHome::Alias { module, parameters } = home else {
+            return None;
+        };
+        if !self.constraint_homes.contains_key(module) {
+            let found = self.alias_home_scope(module);
+            self.constraint_homes.insert(Arc::clone(module), found);
+        }
+        let mut scope = self.constraint_homes.get(module)?.clone()?;
+        for parameter in parameters.iter() {
+            if let Some(bound) = site.get_type_alias(parameter) {
+                scope.set_type_alias(parameter.as_str(), bound.clone());
+            }
+        }
+        Some(scope)
+    }
+
+    /// The saved scope of the module that was parsed under the name `name`,
+    /// which is the path it was first loaded with and need not be the key its
+    /// scope is saved under.
+    fn alias_home_scope(&mut self, name: &str) -> Option<Scope> {
+        let key = if self.module_scopes.contains_key(Path::new(name)) {
+            PathBuf::from(name)
+        } else {
+            let identity = self.module_type_namespace(Path::new(name));
+            self.module_scope_key(&identity)?
+        };
+        let identity = self.module_type_namespace(&key);
+        let mut scope = self.saved_type_scope(&key, &identity)?;
+        // Aliases the module inherits resolve where their module declares them.
+        scope.alias_module = Some(Arc::new(key));
         Some(scope)
     }
 
@@ -1099,20 +1146,27 @@ impl Evaluator {
                     return Ok(false);
                 }
                 // Evaluate the constraint with `this` bound to the value
-                let constraint_scope = constraint_scope_for(scope, val);
+                let site_scope = constraint_scope_for(scope, val);
                 // A constraint nested in another one leaks its `this`.
                 if self.constraint_nesting > 0 {
                     self.leaked_this = Some(val.clone());
                 }
                 // Each constraint is checked on its own, so that the error
                 // names the one that is violated.
-                for (constraint, text) in split_constraints(constraint) {
+                for (constraint, text, home) in split_constraints(constraint) {
+                    // An alias's constraint reads the names of the module that
+                    // declares the alias, not those where the value is.
+                    let home_scope = self.constraint_home_scope(home, scope);
+                    let home_constraint_scope = home_scope
+                        .as_ref()
+                        .map(|home_scope| constraint_scope_for(home_scope, val));
+                    let constraint_scope = home_constraint_scope.as_ref().unwrap_or(&site_scope);
                     let receiver_constraint =
-                        with_constraint_receiver(constraint, &constraint_scope);
+                        with_constraint_receiver(constraint, constraint_scope);
                     let constraint = receiver_constraint.as_ref().unwrap_or(constraint);
                     self.constraint_nesting += 1;
                     let outer_leak = self.leaked_this.take();
-                    let result = self.eval_expr(constraint, &constraint_scope, depth + 1);
+                    let result = self.eval_expr(constraint, constraint_scope, depth + 1);
                     self.constraint_nesting -= 1;
                     let mut result = result?;
                     let mut leak = self.leaked_this.take();
@@ -1121,7 +1175,8 @@ impl Evaluator {
                     if matches!(result, Value::Bool(false))
                         && let Some(leaked) = leak.take()
                     {
-                        let retry_scope = constraint_scope_for(scope, &leaked);
+                        let retry_scope =
+                            constraint_scope_for(home_scope.as_ref().unwrap_or(scope), &leaked);
                         self.constraint_nesting += 1;
                         let retry = self.eval_expr(constraint, &retry_scope, depth + 1);
                         self.constraint_nesting -= 1;
@@ -1858,19 +1913,23 @@ impl Evaluator {
 /// The constraints a constrained type's predicate joins, in source order, each
 /// with its source text when the parser recorded it. A `&&` inside one
 /// constraint stays inside it.
-fn split_constraints(expr: &Expr) -> Vec<(&Expr, Option<&str>)> {
+fn split_constraints(expr: &Expr) -> Vec<(&Expr, Option<&str>, &ConstraintHome)> {
+    static LEXICAL_HOME: ConstraintHome = ConstraintHome::Lexical;
+
     // The parser and alias expansion build a chain: constraints joined with
     // `&&`, each wrapped in `Expr::Constraint`. Anything else is one constraint.
     let mut parts = Vec::new();
     let mut pending = vec![expr];
     while let Some(node) = pending.pop() {
         match node {
-            Expr::Constraint(inner, text, _) => parts.push((&**inner, Some(text.as_str()))),
+            Expr::Constraint(inner, text, home) => {
+                parts.push((&**inner, Some(text.as_str()), home));
+            }
             Expr::Binop(BinOp::And, left, right) => {
                 pending.push(right);
                 pending.push(left);
             }
-            _ => return vec![(expr, None)],
+            _ => return vec![(expr, None, &LEXICAL_HOME)],
         }
     }
     parts

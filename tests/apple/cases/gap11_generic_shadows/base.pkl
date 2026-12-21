@@ -1,0 +1,5 @@
+module base
+typealias NE<T> = List<T>(!isEmpty)
+class C {
+  l: NE<Int>
+}

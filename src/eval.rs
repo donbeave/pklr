@@ -225,6 +225,10 @@ pub struct Evaluator {
     scope_keys: HashMap<String, PathBuf>,
     /// The scope each module's saved bindings make, built once per run.
     layered_scopes: HashMap<PathBuf, Scope>,
+    /// The scope an alias's constraint resolves its names in, by the name of
+    /// the module that declares the alias: `None` for a module that has no
+    /// saved scope (yet). Dropped whenever a module saves its scope.
+    constraint_homes: HashMap<Arc<str>, Option<Scope>>,
     /// Whether a module evaluated in this run has a failed property that
     /// rendering it would output (see `PoisonedMember::rendered`), so the
     /// output must be checked for one.

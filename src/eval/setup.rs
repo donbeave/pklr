@@ -168,6 +168,7 @@ impl Evaluator {
             inherited_bases: HashMap::default(),
             scope_keys: HashMap::default(),
             layered_scopes: HashMap::default(),
+            constraint_homes: HashMap::default(),
             rendered_member_failed: false,
             module_arg_members: HashMap::default(),
             module_arg_used: false,
@@ -412,6 +413,7 @@ impl Evaluator {
         self.inherited_bases.clear();
         self.scope_keys.clear();
         self.layered_scopes.clear();
+        self.constraint_homes.clear();
         self.rendered_member_failed = false;
         self.module_arg_members.clear();
         self.scoped_imports_in_flight.clear();
@@ -520,6 +522,7 @@ impl Evaluator {
             std::mem::take(&mut self.resource_cache),
             std::mem::take(&mut self.module_scopes),
             std::mem::take(&mut self.layered_scopes),
+            std::mem::take(&mut self.constraint_homes),
             std::mem::take(&mut self.converters),
             std::mem::take(&mut self.builtin_classes),
             std::mem::take(&mut self.output_props),

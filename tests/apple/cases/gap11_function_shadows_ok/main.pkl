@@ -1,0 +1,5 @@
+import "base.pkl"
+x = new base.C {
+  local function ok(s: String): Boolean = false
+  p = "a"
+}

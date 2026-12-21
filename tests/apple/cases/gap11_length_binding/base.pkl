@@ -1,0 +1,5 @@
+module base
+typealias S = String(length > 1)
+class C {
+  p: S
+}

@@ -983,6 +983,14 @@ impl Evaluator {
                 self.trace(site, &v);
                 Ok(v)
             }
+            // The type check splits a constraint chain and evaluates each part
+            // where its home says. An alias's constraint reaching here would
+            // read the names of the scope it is evaluated in instead.
+            Expr::Constraint(_, text, crate::parser::ConstraintHome::Alias { .. }) => {
+                Err(Error::Eval(format!(
+                    "type constraint `{text}` was evaluated outside its type check"
+                )))
+            }
             Expr::Constraint(inner, ..) => self.eval_expr(inner, scope, depth + 1),
             Expr::Read(uri_expr, module_path) => {
                 let uri = self.eval_expr(uri_expr, scope, depth + 1)?;

@@ -1,0 +1,5 @@
+class C {
+  lim: Int = 3
+  p: Int(this < lim)
+}
+x = new C { lim = 10; p = 5 }

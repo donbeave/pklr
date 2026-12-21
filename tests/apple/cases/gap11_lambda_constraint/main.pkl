@@ -1,0 +1,5 @@
+import "base.pkl"
+x = new base.C {
+  local lim = 100
+  p = "abcdefg"
+}

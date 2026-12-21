@@ -1,0 +1,2 @@
+module other
+function ok(s: String): Boolean = true

@@ -1,0 +1,5 @@
+module base
+typealias T = String(let (f = (lim: Int) -> (s: String(length < lim)) -> true) f.apply(5).apply(this))
+class C {
+  p: T
+}
