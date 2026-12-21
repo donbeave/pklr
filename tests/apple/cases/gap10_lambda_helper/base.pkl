@@ -1,0 +1,2 @@
+local ok = (n: Int) -> n <= 10
+v: Int(ok.apply(this)) = 0

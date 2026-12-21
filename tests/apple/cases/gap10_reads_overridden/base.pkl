@@ -1,0 +1,2 @@
+max = 10
+v: Int(this <= max) = 0

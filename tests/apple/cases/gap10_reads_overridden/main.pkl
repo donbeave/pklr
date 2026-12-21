@@ -1,0 +1,3 @@
+amends "base.pkl"
+max = 100
+v = 50

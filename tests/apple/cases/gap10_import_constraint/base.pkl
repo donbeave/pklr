@@ -1,0 +1,2 @@
+import "lim.pkl"
+v: Int(this <= lim.max) = 0
